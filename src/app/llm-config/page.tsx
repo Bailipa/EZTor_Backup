@@ -40,6 +40,16 @@ function toNullableNumber(v: string) {
   return Number.isFinite(n) ? n : null;
 }
 
+const VENDOR_PRESETS = [
+  { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  { name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  { name: 'Moonshot', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
+  { name: 'Zhipu (GLM)', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
+  { name: 'Volcengine (火山)', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: '' },
+  { name: 'Qwen (通义)', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-turbo' },
+  { name: 'SiliconFlow', baseUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-7B-Instruct' },
+];
+
 export default function LlmConfigPage() {
   const { isLoading: authLoading, isAdmin } = useAdminCheck();
   const [loading, setLoading] = useState(true);
@@ -207,6 +217,28 @@ export default function LlmConfigPage() {
                   <DialogTitle>{isEditing ? '编辑 API' : '新增 API'}</DialogTitle>
                 </DialogHeader>
                 <div className="space-y-3">
+                  {!isEditing && (
+                    <div>
+                      <div className="text-sm mb-1">快速选择厂商</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {VENDOR_PRESETS.map((p) => (
+                          <button
+                            key={p.name}
+                            type="button"
+                            className="px-2.5 py-1 text-xs rounded-md border border-border hover:bg-primary/10 hover:border-primary/30 transition-colors"
+                            onClick={() => setForm((prev) => ({
+                              ...prev,
+                              name: prev.name || p.name,
+                              baseUrl: p.baseUrl,
+                              model: p.model || prev.model,
+                            }))}
+                          >
+                            {p.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <div className="text-sm mb-1">名称 *</div>

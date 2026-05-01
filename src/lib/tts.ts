@@ -22,15 +22,19 @@ function normalizeVoice(voice: string | undefined): string {
   return v || DEFAULT_VOICE;
 }
 
-let ttsSingleton: EdgeSpeechTTS | null = null;
+// 使用 globalThis 防止 HMR 重复创建 TTS 单例
+declare global {
+  var __edgeTtsSingleton: EdgeSpeechTTS | null;
+}
 
 function getEdgeTts(): EdgeSpeechTTS {
   // Node.js doesn't provide a WebSocket global; EdgeSpeechTTS needs it.
-  if (!(globalThis as any).WebSocket) {
-    (globalThis as any).WebSocket = WebSocket as any;
+  const g = globalThis as Record<string, unknown>;
+  if (!g.WebSocket) {
+    g.WebSocket = WebSocket;
   }
-  if (!ttsSingleton) ttsSingleton = new EdgeSpeechTTS();
-  return ttsSingleton;
+  if (!globalThis.__edgeTtsSingleton) globalThis.__edgeTtsSingleton = new EdgeSpeechTTS();
+  return globalThis.__edgeTtsSingleton;
 }
 
 /**
@@ -50,7 +54,7 @@ export async function synthesizeSpeech(req: TtsRequest): Promise<Response> {
     input,
     // `@lobehub/tts` types currently only expose `voice`, but the underlying SSML
     // generator supports `rate`/`pitch`. We pass `rate` at runtime intentionally.
-    options: { voice, rate: speed } as any,
+    options: { voice, rate: speed } as Record<string, unknown>,
   });
 
   return response;

@@ -1,6 +1,5 @@
 import OpenAI from 'openai';
 import prisma from '@/lib/prisma';
-import { Prisma } from '@prisma/client';
 import { connectionPool } from './connectionPool';
 import { monitoringService } from './monitoring';
 
@@ -13,7 +12,7 @@ export type LlmProviderRow = {
   baseUrl: string;
   model: string;
   priority: number;
-  isActive: number; // sqlite boolean
+  isActive: number; // tinyint boolean
   quotaRemaining: number | null;
   quotaUsed: number;
   lastUsedAt: string | null;
@@ -23,7 +22,7 @@ export type LlmProviderRow = {
   updatedAt: string;
 };
 
-function normalizeBaseUrl(url?: string): string {
+export function normalizeBaseUrl(url?: string): string {
   const raw = (url || '').trim();
   if (!raw) return 'https://api.openai.com/v1';
   const trimmed = raw.replace(/\/+$/, '');
@@ -75,18 +74,14 @@ export function isConnectionError(err: any): boolean {
 }
 
 export async function markProviderError(providerId: string, reason: string): Promise<void> {
-  await ensureProviderTable();
-  const now = new Date().toISOString();
-  await prisma.$executeRaw(
-    Prisma.sql`
-      UPDATE LlmApiProvider
-      SET
-        lastError = ${reason},
-        lastErrorAt = ${now},
-        updatedAt = ${now}
-      WHERE id = ${providerId}
-    `
-  );
+  await prisma.llmApiProvider.update({
+    where: { id: providerId },
+    data: {
+      lastError: reason,
+      lastErrorAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
 }
 
 export async function checkQuotaThresholds(): Promise<void> {
@@ -106,40 +101,12 @@ async function sendQuotaWarning(providerId: string, providerName: string, remain
 
 let didSeedDefaultProvider = false;
 
-async function ensureProviderTable(): Promise<void> {
-  await prisma.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS LlmApiProvider (
-      id TEXT PRIMARY KEY NOT NULL,
-      name TEXT NOT NULL UNIQUE,
-      apiKey TEXT NOT NULL,
-      baseUrl TEXT NOT NULL DEFAULT 'https://api.openai.com/v1',
-      model TEXT NOT NULL DEFAULT 'gpt-4o-mini',
-      priority INTEGER NOT NULL DEFAULT 0,
-      isActive BOOLEAN NOT NULL DEFAULT 1,
-      quotaRemaining INTEGER,
-      quotaUsed INTEGER NOT NULL DEFAULT 0,
-      lastUsedAt DATETIME,
-      lastError TEXT,
-      lastErrorAt DATETIME,
-      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
-  await prisma.$executeRawUnsafe(`
-    CREATE INDEX IF NOT EXISTS LlmApiProvider_isActive_priority_idx
-    ON LlmApiProvider (isActive, priority);
-  `);
-}
-
 async function seedDefaultProviderFromLegacyConfigIfEmpty(): Promise<void> {
   if (didSeedDefaultProvider) return;
   didSeedDefaultProvider = true;
 
-  await ensureProviderTable();
-
   try {
-    const rows = await prisma.$queryRaw<Array<{ c: number }>>(Prisma.sql`SELECT COUNT(1) as c FROM LlmApiProvider`);
-    const count = Number(rows?.[0]?.c || 0);
+    const count = await prisma.llmApiProvider.count();
     if (count > 0) return;
   } catch {
     return;
@@ -147,7 +114,7 @@ async function seedDefaultProviderFromLegacyConfigIfEmpty(): Promise<void> {
 
   const legacyDb = await prisma.apiConfig
     .findUnique({ where: { id: 'global' }, select: { apiKey: true, baseUrl: true, model: true } })
-    .catch(() => null as any);
+    .catch(() => null);
 
   const apiKey = String(legacyDb?.apiKey || process.env.LLM_API_KEY || '').trim();
   const baseUrl = String(legacyDb?.baseUrl || process.env.LLM_API_URL || '').trim();
@@ -157,92 +124,90 @@ async function seedDefaultProviderFromLegacyConfigIfEmpty(): Promise<void> {
 
   const name = baseUrl.includes('volces.com') ? '火山方舟（默认）' : '默认 API';
 
-  const now = new Date().toISOString();
-  const id = crypto.randomUUID();
-
   try {
-    await prisma.$executeRawUnsafe(
-      `INSERT INTO LlmApiProvider (id,name,apiKey,baseUrl,model,priority,isActive,quotaRemaining,quotaUsed,createdAt,updatedAt)
-       VALUES (?,?,?,?,?,0,1,NULL,0,?,?)`,
-      id,
-      name,
-      apiKey,
-      baseUrl,
-      model || 'gpt-4o-mini',
-      now,
-      now
-    );
+    await prisma.llmApiProvider.create({
+      data: {
+        id: crypto.randomUUID(),
+        name,
+        apiKey,
+        baseUrl,
+        model: model || 'gpt-4o-mini',
+        priority: 0,
+        isActive: true,
+        quotaRemaining: null,
+        quotaUsed: 0,
+        updatedAt: new Date(),
+      },
+    });
   } catch {
     // Ignore races/duplicates.
   }
 }
 
 export async function listLlmProviders(): Promise<LlmProviderRow[]> {
-  await ensureProviderTable();
   await seedDefaultProviderFromLegacyConfigIfEmpty();
-  return prisma.$queryRaw<LlmProviderRow[]>(
-    Prisma.sql`
-      SELECT
-        id, name, apiKey, baseUrl, model, priority, isActive,
-        quotaRemaining, quotaUsed, lastUsedAt, lastError, lastErrorAt,
-        createdAt, updatedAt
-      FROM LlmApiProvider
-      ORDER BY priority ASC, createdAt ASC
-    `
-  );
+  const providers = await prisma.llmApiProvider.findMany({
+    orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
+  });
+  return providers.map(p => ({
+    ...p,
+    isActive: p.isActive ? 1 : 0,
+    lastUsedAt: p.lastUsedAt?.toISOString() || null,
+    lastErrorAt: p.lastErrorAt?.toISOString() || null,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+  }));
 }
 
 export async function getActiveLlmProviders(): Promise<LlmProviderRow[]> {
-  await ensureProviderTable();
   await seedDefaultProviderFromLegacyConfigIfEmpty();
-  return prisma.$queryRaw<LlmProviderRow[]>(
-    Prisma.sql`
-      SELECT
-        id, name, apiKey, baseUrl, model, priority, isActive,
-        quotaRemaining, quotaUsed, lastUsedAt, lastError, lastErrorAt,
-        createdAt, updatedAt
-      FROM LlmApiProvider
-      WHERE isActive = 1
-      ORDER BY priority ASC, createdAt ASC
-    `
-  );
+  const providers = await prisma.llmApiProvider.findMany({
+    where: { isActive: true },
+    orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
+  });
+  return providers.map(p => ({
+    ...p,
+    isActive: p.isActive ? 1 : 0,
+    lastUsedAt: p.lastUsedAt?.toISOString() || null,
+    lastErrorAt: p.lastErrorAt?.toISOString() || null,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+  }));
 }
 
 export async function markProviderQuotaExhausted(providerId: string, reason: string): Promise<void> {
-  await ensureProviderTable();
-  const now = new Date().toISOString();
-  await prisma.$executeRaw(
-    Prisma.sql`
-      UPDATE LlmApiProvider
-      SET
-        quotaRemaining = 0,
-        lastError = ${reason},
-        lastErrorAt = ${now},
-        updatedAt = ${now}
-      WHERE id = ${providerId}
-    `
-  );
+  await prisma.llmApiProvider.update({
+    where: { id: providerId },
+    data: {
+      quotaRemaining: 0,
+      lastError: reason,
+      lastErrorAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
 }
 
 export async function noteProviderUsed(providerId: string, decrementQuotaBy: number): Promise<void> {
-  await ensureProviderTable();
-  const now = new Date().toISOString();
+  const provider = await prisma.llmApiProvider.findUnique({
+    where: { id: providerId },
+    select: { quotaRemaining: true, quotaUsed: true },
+  });
+  if (!provider) return;
 
-  // quotaRemaining NULL means unlimited.
-  await prisma.$executeRaw(
-    Prisma.sql`
-      UPDATE LlmApiProvider
-      SET
-        quotaUsed = quotaUsed + ${decrementQuotaBy},
-        quotaRemaining = CASE
-          WHEN quotaRemaining IS NULL THEN NULL
-          ELSE MAX(quotaRemaining - ${decrementQuotaBy}, 0)
-        END,
-        lastUsedAt = ${now},
-        updatedAt = ${now}
-      WHERE id = ${providerId}
-    `
-  );
+  const newQuotaUsed = provider.quotaUsed + decrementQuotaBy;
+  const newQuotaRemaining = provider.quotaRemaining === null
+    ? null
+    : Math.max(provider.quotaRemaining - decrementQuotaBy, 0);
+
+  await prisma.llmApiProvider.update({
+    where: { id: providerId },
+    data: {
+      quotaUsed: newQuotaUsed,
+      quotaRemaining: newQuotaRemaining,
+      lastUsedAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
 }
 
 export type ProviderSelection =
@@ -290,9 +255,9 @@ export async function getProviderCandidates(fallback?: {
 
 export async function createOpenAiClient(sel: ProviderSelection): Promise<{ client: OpenAI; model: string }> {
   const provider = sel.provider;
-  const baseURL = normalizeBaseUrl((provider as any).baseUrl);
-  const apiKey = (provider as any).apiKey;
-  const model = (provider as any).model;
+  const baseURL = normalizeBaseUrl(provider.baseUrl);
+  const apiKey = provider.apiKey;
+  const model = provider.model;
   const client = connectionPool.getClient(apiKey, baseURL);
   return { client, model };
 }

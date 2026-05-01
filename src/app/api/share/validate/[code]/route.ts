@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { authOptions } from "@/lib/auth";
 import { handleApiError, createErrorResponse, createSuccessResponse } from '@/lib/apiErrorHandler';
 import { isValidShareCode } from '@/lib/share/codeGenerator';
 
@@ -22,7 +22,7 @@ export async function GET(
     if (!code || !isValidShareCode(code)) {
       return NextResponse.json(
         { 
-          valid: false, 
+          success: false, 
           error: 'INVALID_FORMAT', 
           message: '密钥格式无效' 
         },
@@ -49,7 +49,7 @@ export async function GET(
     if (!share) {
       return NextResponse.json(
         { 
-          valid: false, 
+          success: false, 
           error: 'INVALID_CODE', 
           message: '密钥不存在' 
         },
@@ -60,7 +60,7 @@ export async function GET(
     if (!share.isActive) {
       return NextResponse.json(
         { 
-          valid: false, 
+          success: false, 
           error: 'INACTIVE_SHARE', 
           message: '该分享已被撤销' 
         },
@@ -71,7 +71,7 @@ export async function GET(
     if (share.expiresAt && share.expiresAt <= new Date()) {
       return NextResponse.json(
         { 
-          valid: false, 
+          success: false, 
           error: 'EXPIRED_CODE', 
           message: '该密钥已过期，无法使用' 
         },
@@ -82,7 +82,7 @@ export async function GET(
     if (share.maxUses !== null && share.usedCount >= share.maxUses) {
       return NextResponse.json(
         { 
-          valid: false, 
+          success: false, 
           error: 'MAX_USES_REACHED', 
           message: '该密钥使用次数已达上限' 
         },
@@ -117,7 +117,7 @@ export async function GET(
       } else {
         return NextResponse.json(
           { 
-            valid: false, 
+            success: false, 
             error: 'ALREADY_IMPORTED', 
             message: '您已导入过该词库，无需重复导入' 
           },
@@ -134,7 +134,7 @@ export async function GET(
     });
 
     return NextResponse.json({
-      valid: true,
+      success: true,
       data: {
         code: share.code,
         name: share.name,

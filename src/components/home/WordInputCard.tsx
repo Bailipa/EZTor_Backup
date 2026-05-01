@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { PenTool, Upload, Sparkles, Globe } from 'lucide-react';
+import { PenTool, Sparkles, Globe } from 'lucide-react';
 import { useTheme } from '@wrksz/themes/client';
 import type { WordResult, ReviewGroup } from '@/types/api';
 import { saveToStorage, loadFromStorage } from '@/lib/storage';
@@ -52,7 +52,6 @@ export function WordInputCard({
   
   const isDark = resolvedTheme === 'dark';
   const abortControllerRef = useRef<AbortController | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const animatedWordsRef = useRef<Set<string>>(new Set());
   const { trackTranslate } = useAnalytics();
 
@@ -78,10 +77,34 @@ export function WordInputCard({
     
     setInputStatus({ type: 'normal', message: '' });
   }, [wordsInput]);
-
   useEffect(() => {
     saveToStorage('vocab_results', results);
   }, [results]);
+  const requestTranslate = async (payload: {
+    words: string[];
+    options: { showPos: boolean; showExample: boolean };
+    targetGroupId: string | null;
+  }, retryCount = 0): Promise<Response> => {
+    const maxRetries = 2;
+    try {
+      return await fetch('/api/translate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+        signal: abortControllerRef.current?.signal,
+      });
+    } catch (error: unknown) {
+      const err = error as Error;
+      const shouldRetry = (err.name === 'TypeError' && /fetch/i.test(err.message || ''))
+        || (err.name === 'AbortError' && retryCount === 0);
+      if (!shouldRetry || retryCount >= maxRetries) throw error;
+
+      await new Promise(resolve => setTimeout(resolve, 1000 * (retryCount + 1)));
+      return requestTranslate(payload, retryCount + 1);
+    }
+  };
 
   const handleProcess = async () => {
     if (isLoading) return;
@@ -93,7 +116,7 @@ export function WordInputCard({
       .filter((w) => w.length > 0);
 
     if (words.length > 50) {
-      alert('单次最多只能查询 50 个单词或短语，请分批查询！');
+      alert('单次最多翻译 50 个单词/短语，请减少输入数量后重试。');
       return;
     }
 
@@ -115,8 +138,8 @@ export function WordInputCard({
         fixedResults.push({
           word: word,
           phonetic: '',
-          pos: '非英语',
-          translation: '当前功能非英语不予翻译',
+          pos: '非英文',
+          translation: '检测到非英文字符，请输入英文单词或短语。',
           example: '',
           exampleTranslation: '',
         });
@@ -125,7 +148,7 @@ export function WordInputCard({
           word: word,
           phonetic: '',
           pos: '句子',
-          translation: '当前功能不能翻译句子，翻译句子请使用Translate Only',
+          translation: '检测到句子输入，仅翻译模式请使用下方的 Translate Only 功能。',
           example: '',
           exampleTranslation: '',
         });
@@ -170,29 +193,22 @@ export function WordInputCard({
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
-      const timeoutId = setTimeout(() => controller.abort(), 60000);
+      const timeoutId = setTimeout(() => controller.abort(), 120000);
 
-      const response = await fetch('/api/translate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
+      const response = await requestTranslate({
+        words: normalWords,
+        options: {
+          showPos,
+          showExample,
         },
-        body: JSON.stringify({
-          words: normalWords,
-          options: {
-            showPos,
-            showExample,
-          },
-          targetGroupId: selectedTargetGroupId === 'none' ? null : selectedTargetGroupId,
-        }),
-        signal: controller.signal,
+        targetGroupId: selectedTargetGroupId === 'none' ? null : selectedTargetGroupId,
       });
 
       clearTimeout(timeoutId);
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `请求失败: ${response.statusText}`);
+        throw new Error(errorData.error || `翻译请求失败 ${response.statusText}`);
       }
 
       if (!response.body) throw new Error('ReadableStream not supported in this browser.');
@@ -384,8 +400,8 @@ export function WordInputCard({
             return {
               word: word,
               phonetic: '',
-              pos: '风控',
-              translation: '⚠️ 该词触发大模型安全策略，不予翻译',
+              pos: '敏感词',
+              translation: '检测到敏感词汇，已被过滤。',
               example: '',
               exampleTranslation: '',
             };
@@ -393,8 +409,8 @@ export function WordInputCard({
             return {
               word: word,
               phonetic: '',
-              pos: '中断',
-              translation: '受其它因素影响，解析结果改变或无法给出',
+              pos: '未收录',
+              translation: '该词暂未被AI识别，请检查拼写或稍后重试。',
               example: '',
               exampleTranslation: '',
             };
@@ -453,14 +469,14 @@ export function WordInputCard({
 
       const wordsToSave = finalMergedData.filter(
         (item: WordResult) =>
-          item.pos !== '错误' &&
-          item.pos !== '风控' &&
-          item.pos !== '中断' &&
-          item.pos !== '非英语' &&
+          item.pos !== '非英文' &&
+          item.pos !== '敏感词' &&
+          item.pos !== '未收录' &&
           item.pos !== '句子' &&
-          !(item.translation && item.translation.includes('拼写错误或不存在')) &&
-          !(item.translation && item.translation.includes('粗俗或敏感')) &&
-          !(item.translation && item.translation.includes('⚠️'))
+          item.pos !== '短句/短语' &&
+          !(item.translation && item.translation.includes('检测到非英文字符')) &&
+          !(item.translation && item.translation.includes('Translate Only')) &&
+          !(item.translation && item.translation.includes('检测到敏感词汇'))
       );
 
       console.log('=== SYNC DEBUG ===');
@@ -487,9 +503,11 @@ export function WordInputCard({
     } catch (error: unknown) {
       const err = error as Error & { name?: string };
       if (err.name === 'AbortError') {
-        alert('请求超时：大模型响应时间过长，请检查网络或更换模型接入点。');
+        alert('翻译请求超时，请检查网络连接后重试。可能是网络不稳定或服务器响应时间过长。');
+      } else if (err.name === 'TypeError' && /fetch/i.test(err.message || '')) {
+        alert('网络连接失败：无法连接到服务器\n\n💡 建议：请检查网络连接或刷新页面后重试');
       } else {
-        alert(err.message);
+        alert(err.message || '翻译请求失败，请稍后重试');
       }
     } finally {
       setIsLoading(false);
@@ -503,103 +521,6 @@ export function WordInputCard({
     }
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const text = event.target?.result as string;
-      if (!text) return;
-
-      try {
-        setIsLoading(true);
-        const lines = text.split(/\r?\n/).filter((line) => line.trim());
-        if (lines.length < 2) {
-          alert('文件内容为空或格式不正确');
-          return;
-        }
-
-        const headers = lines[0]
-          .split(',')
-          .map((h) => h.replace(/^"|"$/g, '').trim().toLowerCase());
-
-        const uploadResults: WordResult[] = [];
-        for (let i = 1; i < lines.length; i++) {
-          const values: string[] = [];
-          let currentVal = '';
-          let inQuotes = false;
-          for (let char of lines[i]) {
-            if (char === '"') {
-              inQuotes = !inQuotes;
-            } else if (char === ',' && !inQuotes) {
-              values.push(currentVal);
-              currentVal = '';
-            } else {
-              currentVal += char;
-            }
-          }
-          values.push(currentVal);
-
-          const wordObj: Partial<WordResult> = {};
-          headers.forEach((header, index) => {
-            if (values[index] !== undefined) {
-              const val = values[index].replace(/^"|"$/g, '').trim();
-
-              if (header.includes('exampletranslation') || header.includes('例句翻译')) {
-                wordObj.exampleTranslation = val;
-              } else if (header.includes('example') || header.includes('例句')) {
-                wordObj.example = val;
-              } else if (header.includes('translation') || header.includes('翻译') || header.includes('释义')) {
-                wordObj.translation = val;
-              } else if (header.includes('word') || header.includes('单词')) {
-                wordObj.word = val;
-              } else if (header.includes('phonetic') || header.includes('音标')) {
-                wordObj.phonetic = val;
-              } else if (header.includes('pos') || header.includes('词性')) {
-                wordObj.pos = val;
-              } else if (header.includes('correct')) {
-                wordObj.correctCount = parseInt(val, 10) || 0;
-              } else if (header.includes('incorrect')) {
-                wordObj.incorrectCount = parseInt(val, 10) || 0;
-              }
-            }
-          });
-
-          if (wordObj.word) {
-            uploadResults.push(wordObj as WordResult);
-          }
-        }
-
-        if (uploadResults.length === 0) {
-          alert('未能解析出有效的单词数据，请检查 CSV 格式是否包含 word/单词 列。');
-          return;
-        }
-
-        const response = await fetch('/api/import-csv', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ results: uploadResults }),
-        });
-
-        const data = await response.json();
-        if (data.success) {
-          alert(`成功导入 ${data.savedCount} 个单词到数据库！`);
-        } else {
-          alert(`导入失败: ${data.error}`);
-        }
-      } catch (err) {
-        console.error('CSV import error:', err);
-        alert('导入过程中发生错误，请检查控制台。');
-      } finally {
-        setIsLoading(false);
-        if (fileInputRef.current) {
-          fileInputRef.current.value = '';
-        }
-      }
-    };
-    reader.readAsText(file);
-  };
 
   return (
     <Card className="border-2 shadow-sm">
@@ -607,46 +528,35 @@ export function WordInputCard({
         <div>
           <CardTitle className="text-base sm:text-lg flex items-center gap-2">
             <PenTool className="w-4 h-4 sm:w-5 sm:h-5 text-primary" />
-            批量单词/词组输入
+            智能翻译与生词收录
           </CardTitle>
           <CardDescription className="mt-1.5 text-xs sm:text-sm">
-            每行输入一个单词或词组，按回车换行
+            输入英文单词或短语，AI 自动翻译并收录到生词本。支持批量输入，每行一个。
           </CardDescription>
         </div>
         <div className="w-full sm:w-auto">
-          <input type="file" accept=".csv" ref={fileInputRef} onChange={handleFileUpload} className="hidden" aria-label="上传CSV文件" />
           <div className="flex flex-wrap items-center gap-2">
             {groups.length > 0 && (
               <Select value={selectedTargetGroupId} onValueChange={setSelectedTargetGroupId}>
                 <SelectTrigger className="w-[130px] sm:w-[140px] h-8 text-xs bg-muted/30" aria-label="选择目标分组">
-                  <SelectValue placeholder="解析后存入..." />
+                  <SelectValue placeholder="选择目标分组..." />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">仅存入总词库</SelectItem>
+                  <SelectItem value="none">不指定分组</SelectItem>
                   {groups.map((g) => (
                     <SelectItem key={g.id} value={g.id}>
-                      存入: {g.name}
+                      生词本 → {g.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 sm:gap-2 h-8 text-xs sm:text-sm px-2.5 sm:px-3"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="导入CSV文件"
-            >
-              <Upload className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              导入 CSV
-            </Button>
           </div>
         </div>
       </CardHeader>
       <CardContent>
         {isLoading ? (
-          <div className="min-h-[150px] p-4 border rounded-md bg-muted/30 flex flex-wrap gap-2 content-start items-start overflow-y-auto relative" role="status" aria-live="polite" aria-label="正在处理中">
+          <div className="min-h-[150px] p-4 border rounded-md bg-muted/30 flex flex-wrap gap-2 content-start items-start overflow-y-auto relative" role="status" aria-live="polite" aria-label="翻译进度">
             {pendingWords.map((word, index) => (
               <span
                 key={`${index}-${word}`}
@@ -663,10 +573,10 @@ export function WordInputCard({
                   <Sparkles className="w-6 h-6 text-green-500" />
                 </div>
                 <span className="text-muted-foreground text-sm font-medium">
-                  查询完成
+                  翻译完成！
                 </span>
                 <span className="text-muted-foreground text-xs mt-1">
-                  已找到 {completedCount} 个结果
+                  已成功翻译并收录 {completedCount} 个词
                 </span>
               </div>
             )}
@@ -680,7 +590,7 @@ export function WordInputCard({
               </div>
             )}
             <Textarea
-              placeholder={`例如:
+              placeholder={`请输入英文单词或短语...
 apple
 gateway countries
 take for granted`}
@@ -689,15 +599,15 @@ take for granted`}
               value={wordsInput}
               onChange={(e) => setWordsInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              aria-label="输入单词或词组"
+              aria-label="输入要翻译的英文单词"
             />
           </div>
         )}
       </CardContent>
       <CardFooter className="flex justify-between items-center">
-        <span className="text-xs text-gray-400 dark:text-muted-foreground">支持 Ctrl+Enter 快捷解析</span>
-        <Button onClick={handleProcess} disabled={isLoading} aria-label="一键解析单词">
-          {isLoading ? 'AI 正在处理...' : '一键解析'}
+        <span className="text-xs text-gray-400 dark:text-muted-foreground">按 Ctrl+Enter 快速开始翻译</span>
+        <Button onClick={handleProcess} disabled={isLoading} aria-label="开始翻译">
+          {isLoading ? 'AI 翻译中...' : '开始翻译'}
         </Button>
       </CardFooter>
     </Card>

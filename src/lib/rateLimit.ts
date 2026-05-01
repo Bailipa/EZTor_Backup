@@ -44,61 +44,24 @@ class MemoryRateLimitStore implements RateLimitStore {
   }
 }
 
-class RedisRateLimitStore implements RateLimitStore {
-  private redis: {
-    get(key: string): Promise<string | null>;
-    set(key: string, value: string, mode?: string, duration?: number): Promise<unknown>;
-    del(key: string): Promise<number>;
-    keys(pattern: string): Promise<string[]>;
-  };
-  private keyPrefix: string;
-
-  constructor(redisClient: unknown, keyPrefix = 'ratelimit:') {
-    this.redis = redisClient as {
-      get(key: string): Promise<string | null>;
-      set(key: string, value: string, mode?: string, duration?: number): Promise<unknown>;
-      del(key: string): Promise<number>;
-      keys(pattern: string): Promise<string[]>;
-    };
-    this.keyPrefix = keyPrefix;
-  }
-
-  async get(key: string): Promise<RateLimitEntry | null> {
-    const data = await this.redis.get(`${this.keyPrefix}${key}`);
-    if (!data) return null;
-    try {
-      return JSON.parse(data);
-    } catch {
-      return null;
-    }
-  }
-
-  async set(key: string, entry: RateLimitEntry): Promise<void> {
-    const ttl = Math.max(0, entry.resetTime - Date.now());
-    await this.redis.set(
-      `${this.keyPrefix}${key}`,
-      JSON.stringify(entry),
-      'PX',
-      ttl
-    );
-  }
-
-  async delete(key: string): Promise<void> {
-    await this.redis.del(`${this.keyPrefix}${key}`);
-  }
-
-  async cleanup(): Promise<void> {
-    // Redis automatically handles TTL-based expiration
-  }
-}
-
-let store: RateLimitStore = new MemoryRateLimitStore();
+let store: RateLimitStore;
 let isRedisEnabled = false;
 
-export function initializeRedisStore(redisClient: unknown, keyPrefix?: string): void {
-  store = new RedisRateLimitStore(redisClient, keyPrefix);
-  isRedisEnabled = true;
-  console.log('Rate limiting: Redis store initialized');
+// 使用 globalThis 防止 HMR 重复初始化
+declare global {
+  var __rateLimitStore: RateLimitStore | undefined;
+  var __rateLimitRedisEnabled: boolean | undefined;
+  var __rateLimitCleanupTimer: ReturnType<typeof setInterval> | undefined;
+}
+
+// 复用已有 store，避免 HMR 重复创建
+if (globalThis.__rateLimitStore) {
+  store = globalThis.__rateLimitStore;
+  isRedisEnabled = globalThis.__rateLimitRedisEnabled ?? false;
+} else {
+  store = new MemoryRateLimitStore();
+  globalThis.__rateLimitStore = store;
+  globalThis.__rateLimitRedisEnabled = false;
 }
 
 export function useMemoryStore(): void {
@@ -161,8 +124,18 @@ export async function cleanupExpiredEntries(): Promise<void> {
   await store.cleanup();
 }
 
-setInterval(() => {
-  cleanupExpiredEntries().catch(console.error);
-}, 60 * 1000);
+// 只在首次加载时创建 cleanup timer，防止 HMR 累积
+if (!globalThis.__rateLimitCleanupTimer) {
+  const cleanupTimer = setInterval(() => {
+    cleanupExpiredEntries().catch(console.error);
+  }, 60 * 1000);
+
+  // Allow the process to exit even if the timer is running
+  if (typeof cleanupTimer === 'object' && 'unref' in cleanupTimer) {
+    cleanupTimer.unref();
+  }
+
+  globalThis.__rateLimitCleanupTimer = cleanupTimer;
+}
 
 export type { RateLimitStore, RateLimitEntry, RateLimitResult };

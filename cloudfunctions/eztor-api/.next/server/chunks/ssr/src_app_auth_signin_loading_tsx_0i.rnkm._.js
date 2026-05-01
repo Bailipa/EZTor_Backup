@@ -1,0 +1,3 @@
+module.exports=[46198,a=>{"use strict";var b=a.i(7997);a.s(["default",0,function(){return(0,b.jsx)("div",{className:"min-h-screen flex items-center justify-center bg-gray-50/50 dark:bg-background",children:(0,b.jsxs)("div",{className:"w-full max-w-sm space-y-6 animate-pulse",children:[(0,b.jsx)("div",{className:"h-8 w-32 bg-muted rounded mx-auto"}),(0,b.jsx)("div",{className:"h-10 bg-muted rounded"}),(0,b.jsx)("div",{className:"h-10 bg-muted rounded"}),(0,b.jsx)("div",{className:"h-10 bg-muted rounded"}),(0,b.jsx)("div",{className:"h-10 bg-primary/30 rounded"})]})})}])},72125,a=>{a.n(a.i(46198))}];
+
+//# sourceMappingURL=src_app_auth_signin_loading_tsx_0i.rnkm._.js.map

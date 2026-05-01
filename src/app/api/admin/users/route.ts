@@ -1,7 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
+﻿import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { authOptions } from "@/lib/auth";
 
 const SESSION_EXPIRY_MS = 30 * 60 * 1000; // keep consistent with src/lib/analytics.ts
 
@@ -75,7 +75,7 @@ export async function GET(req: NextRequest) {
     lastSeenAt: number;
   }>();
 
-  for (const e of events as any[]) {
+  for (const e of events) {
     const userId: string | null = e.userId;
     if (!userId) continue;
     const t = new Date(e.createdAt).getTime();

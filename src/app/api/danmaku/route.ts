@@ -1,7 +1,7 @@
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../auth/[...nextauth]/route";
+import { authOptions } from "@/lib/auth";
 
 export const dynamic = 'force-dynamic'; // 禁止缓存，每次获取最新的随机数据
 
@@ -26,12 +26,11 @@ export async function GET(req: Request) {
       return NextResponse.json({ success: true, data: [] });
     }
 
-    // SQLite 没有很好的原生 ORDER BY RANDOM() 性能优化，但对于个人生词本来说数据量小，直接用也可以。
-    // 这里使用 Prisma 的 queryRaw 执行原生 SQL 以获取随机记录
+    // Use RAND() for MySQL random ordering
     const randomWords = await prisma.$queryRaw`
       SELECT word, translation, phonetic, example FROM Word 
       WHERE userId = ${session.user.id}
-      ORDER BY RANDOM() 
+      ORDER BY RAND() 
       LIMIT ${limit}
     `;
 

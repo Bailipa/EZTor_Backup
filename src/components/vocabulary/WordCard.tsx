@@ -69,9 +69,19 @@ const WordCard = memo(function WordCard({
       data-word-id={item.id}
       data-word-index={index}
       className={`hover:shadow-md transition-all ${isSelectionMode ? 'cursor-pointer select-none' : ''} ${isSelectionMode && isSelected ? 'ring-2 ring-primary border-primary bg-primary/5' : ''}`}
-      onMouseDown={() => onDragStart(index, item.id)}
-      onMouseEnter={() => onDragEnter(index)}
-      onTouchStart={() => onTouchStart(index, item.id)}
+      onMouseDown={(e) => {
+        if (!isSelectionMode) return;
+        // 阻止事件冒泡到父级，但不阻止 checkbox 等的交互
+        onDragStart(index, item.id);
+      }}
+      onMouseEnter={() => {
+        if (!isSelectionMode) return;
+        onDragEnter(index);
+      }}
+      onTouchStart={() => {
+        if (!isSelectionMode) return;
+        onTouchStart(index, item.id);
+      }}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
       onDragStart={(e) => e.preventDefault()}
@@ -82,7 +92,8 @@ const WordCard = memo(function WordCard({
             <Checkbox
               checked={isSelected}
               onCheckedChange={() => onToggleSelection(item.id)}
-              className="w-5 h-5 data-[state=checked]:bg-primary data-[state=checked]:border-primary pointer-events-none"
+              onMouseDown={(e) => e.stopPropagation()}
+              className="w-5 h-5 data-[state=checked]:bg-primary data-[state=checked]:border-primary"
             />
           </div>
         )}
@@ -93,7 +104,10 @@ const WordCard = memo(function WordCard({
               <span className="text-xs text-gray-500 font-mono">[{item.phonetic}]</span>
             )}
             <button
-              onClick={() => speakText(item.word)}
+              onClick={(e) => {
+                e.stopPropagation();
+                speakText(item.word);
+              }}
               onMouseDown={(e) => e.stopPropagation()}
               className="p-1 text-gray-400 hover:text-primary hover:bg-primary/10 rounded-full transition-colors relative z-20"
             >
@@ -104,7 +118,11 @@ const WordCard = memo(function WordCard({
             <AlertDialog open={isDeleting} onOpenChange={(open) => !open && onSetDeletingId(null)}>
               <AlertDialogTrigger asChild>
                 <button
-                  onClick={() => onSetDeletingId(item.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSetDeletingId(item.id);
+                  }}
+                  onMouseDown={(e) => e.stopPropagation()}
                   className="text-gray-300 hover:text-red-500 transition-colors"
                   title={isGroupView ? "从分组中移除" : "删除此单词"}
                 >
@@ -156,7 +174,11 @@ const WordCard = memo(function WordCard({
                   <div className="flex items-start gap-1.5">
                     <p className="text-xs text-gray-600 dark:text-gray-400 italic flex-1">"{ex}"</p>
                     <button
-                      onClick={() => speakText(ex)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        speakText(ex);
+                      }}
+                      onMouseDown={(e) => e.stopPropagation()}
                       className="p-0.5 text-gray-400 hover:text-primary rounded shrink-0"
                     >
                       <Volume2 size={12} />

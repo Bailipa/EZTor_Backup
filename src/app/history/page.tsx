@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef, forwardRef } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ModeToggle } from "@/components/mode-toggle";
@@ -19,36 +19,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { ArrowLeft, Download, Trash2, Loader2, PenTool, FolderPlus, FolderOpen, Share2, MoreVertical, Edit2 } from "lucide-react";
+import { ArrowLeft, Download, Trash2, Loader2, PenTool, FolderPlus, FolderOpen, KeyRound, MoreVertical, Edit2 } from "lucide-react";
 import { ShareImportModal } from "@/components/vocabulary/ShareImportModal";
-import { GroupShareModal } from "@/components/review-group/GroupShareModal";
 import WordCard, { WordData } from "@/components/vocabulary/WordCard";
-import { VirtuosoGrid } from "react-virtuoso";
 
 const PAGE_SIZE = 50;
-
-const GridList = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { 'data-testid'?: string }>(
-  ({ style, children, ...props }, ref) => (
-    <div
-      ref={ref}
-      style={style}
-      {...props}
-      className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
-    >
-      {children}
-    </div>
-  )
-);
-GridList.displayName = 'GridList';
-
-const GridItem = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { 'data-index'?: number }>(
-  ({ children, ...props }, ref) => (
-    <div ref={ref} {...props}>
-      {children}
-    </div>
-  )
-);
-GridItem.displayName = 'GridItem';
 
 export default function HistoryPage() {
   const [words, setWords] = useState<WordData[]>([]);
@@ -64,13 +39,15 @@ export default function HistoryPage() {
   const [currentViewGroupId, setCurrentViewGroupId] = useState<string>("all");
   const [selectedSet, setSelectedSet] = useState<Set<string>>(new Set());
   const [isSelectionMode, setIsSelectionMode] = useState(false);
-  const [isDraggingSelection, setIsDraggingSelection] = useState(false);
-  const [dragStartIndex, setDragStartIndex] = useState<number | null>(null);
-  const [initialSelectedSet, setInitialSelectedSet] = useState<Set<string>>(new Set());
   const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
   const [targetGroupId, setTargetGroupId] = useState("");
   const [isSavingGroup, setIsSavingGroup] = useState(false);
+
+  // 用 ref 跟踪拖拽状态，避免 React 异步更新导致 onMouseEnter 读到旧值
+  const isDraggingRef = useRef(false);
+  const dragStartIndexRef = useRef<number | null>(null);
+  const initialSelectedSetRef = useRef<Set<string>>(new Set());
 
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
   const [renamingGroupId, setRenamingGroupId] = useState("");
@@ -78,8 +55,6 @@ export default function HistoryPage() {
 
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
-  const [isGroupShareModalOpen, setIsGroupShareModalOpen] = useState(false);
-  const [sharingGroupId, setSharingGroupId] = useState<string>("");
 
   const [isDeleteGroupModalOpen, setIsDeleteGroupModalOpen] = useState(false);
   const [groupToDelete, setGroupToDelete] = useState<string>("");
@@ -165,18 +140,16 @@ export default function HistoryPage() {
   }, [fetchGroups]);
 
   useEffect(() => {
-    const handleMouseUp = () => setIsDraggingSelection(false);
+    const handleMouseUp = () => {
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        dragStartIndexRef.current = null;
+        document.body.style.userSelect = '';
+      }
+    };
     window.addEventListener('mouseup', handleMouseUp);
     return () => window.removeEventListener('mouseup', handleMouseUp);
   }, []);
-
-  useEffect(() => {
-    if (isDraggingSelection) {
-      document.body.style.userSelect = 'none';
-    } else {
-      document.body.style.userSelect = '';
-    }
-  }, [isDraggingSelection]);
 
   const toggleSelection = useCallback((id: string) => {
     setSelectedSet(prev => {
@@ -192,12 +165,16 @@ export default function HistoryPage() {
 
   const handleDragStart = useCallback((index: number, id: string) => {
     if (!isSelectionMode) return;
-    setIsDraggingSelection(true);
-    setDragStartIndex(index);
+
+    // 同步设置 ref，确保 onMouseEnter 能立刻读到
+    isDraggingRef.current = true;
+    dragStartIndexRef.current = index;
+    document.body.style.userSelect = 'none';
 
     setSelectedSet(prev => {
-      setInitialSelectedSet(new Set(prev));
+      initialSelectedSetRef.current = new Set(prev);
 
+      // 对起始卡片做 toggle
       const next = new Set(prev);
       if (next.has(id)) {
         next.delete(id);
@@ -209,17 +186,18 @@ export default function HistoryPage() {
   }, [isSelectionMode]);
 
   const handleDragEnter = useCallback((currentIndex: number) => {
-    if (!isSelectionMode || !isDraggingSelection || dragStartIndex === null) return;
+    if (!isSelectionMode || !isDraggingRef.current || dragStartIndexRef.current === null) return;
 
-    const start = Math.min(dragStartIndex, currentIndex);
-    const end = Math.max(dragStartIndex, currentIndex);
+    const start = Math.min(dragStartIndexRef.current, currentIndex);
+    const end = Math.max(dragStartIndexRef.current, currentIndex);
 
-    const newSelection = new Set(initialSelectedSet);
+    // 基于拖拽开始时的快照，对范围内的卡片做 toggle
+    const newSelection = new Set(initialSelectedSetRef.current);
 
     for (let i = start; i <= end; i++) {
       if (i >= words.length) break;
       const id = words[i].id;
-      if (initialSelectedSet.has(id)) {
+      if (initialSelectedSetRef.current.has(id)) {
         newSelection.delete(id);
       } else {
         newSelection.add(id);
@@ -227,10 +205,10 @@ export default function HistoryPage() {
     }
 
     setSelectedSet(newSelection);
-  }, [isSelectionMode, isDraggingSelection, dragStartIndex, initialSelectedSet, words]);
+  }, [isSelectionMode, words]);
 
   const handleTouchMove = useCallback((e: React.TouchEvent) => {
-    if (!isSelectionMode || !isDraggingSelection || dragStartIndex === null) return;
+    if (!isSelectionMode || !isDraggingRef.current || dragStartIndexRef.current === null) return;
     const touch = e.touches[0];
     const element = document.elementFromPoint(touch.clientX, touch.clientY);
     const card = element?.closest('[data-word-index]');
@@ -240,7 +218,7 @@ export default function HistoryPage() {
         handleDragEnter(parseInt(indexStr, 10));
       }
     }
-  }, [isSelectionMode, isDraggingSelection, dragStartIndex, handleDragEnter]);
+  }, [isSelectionMode, handleDragEnter]);
 
   const handleDelete = useCallback(async (id: string) => {
     const isGroupView = groupIdRef.current !== "all";
@@ -310,8 +288,8 @@ export default function HistoryPage() {
     const idsToDelete = Array.from(selectedSet);
 
     const confirmMsg = isGroupView
-      ? `确定要从该分组中移除这 ${idsToDelete.length} 个单词吗？`
-      : `确定要永久删除这 ${idsToDelete.length} 个单词吗？`;
+      ? `确认从分组中移除所选的 ${idsToDelete.length} 个单词？`
+      : `确认删除所选的 ${idsToDelete.length} 个单词？`;
 
     if (!confirm(confirmMsg)) return;
 
@@ -358,7 +336,7 @@ export default function HistoryPage() {
 
       if (targetGroupId === 'new') {
         if (!newGroupName.trim()) {
-          alert("请输入生词本名称");
+          alert("请输入分组名称！");
           setIsSavingGroup(false);
           return;
         }
@@ -387,7 +365,7 @@ export default function HistoryPage() {
 
       const addData = await addRes.json();
       if (addData.success) {
-        alert(`成功添加 ${addData.addedCount} 个单词到复习分组！`);
+        alert(`成功添加 ${addData.addedCount} 个单词到该分组！`);
         setIsGroupModalOpen(false);
         setIsSelectionMode(false);
         setSelectedSet(new Set());
@@ -397,7 +375,7 @@ export default function HistoryPage() {
       }
     } catch (error) {
       console.error("Failed to add to group", error);
-      alert("添加失败，请重试");
+      alert("添加到分组失败！");
     } finally {
       setIsSavingGroup(false);
     }
@@ -449,7 +427,7 @@ export default function HistoryPage() {
   const exportToCSV = useCallback(() => {
     if (words.length === 0) return;
 
-    const headers = ['单词', '音标', '词性', '中文释义', '英文例句', '例句翻译', '添加时间'];
+    const headers = ['单词', '音标', '词性', '中文翻译', '例句', '例句翻译', '更新时间'];
 
     const escapeCSV = (str: string | null) => {
       if (!str) return '""';
@@ -479,7 +457,7 @@ export default function HistoryPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    link.setAttribute('download', `我的生词本_${new Date().toLocaleDateString()}.csv`);
+    link.setAttribute('download', `词汇记录_${new Date().toLocaleDateString()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -509,18 +487,18 @@ export default function HistoryPage() {
               <div className="flex items-center gap-3">
                 <div>
                   <h1 className="text-2xl font-bold text-gray-900 dark:text-foreground">
-                    {isGroupView ? groups.find(g => g.id === currentViewGroupId)?.name || "分组" : "我的生词本"}
+                    {isGroupView ? groups.find(g => g.id === currentViewGroupId)?.name || "分组" : "词汇记录"}
                   </h1>
-                  <p className="text-sm text-gray-500 dark:text-muted-foreground mt-1">共收录 {totalCount} 个词条</p>
+                  <p className="text-sm text-gray-500 dark:text-muted-foreground mt-1">共 {totalCount} 个单词</p>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <Select value={currentViewGroupId} onValueChange={setCurrentViewGroupId}>
                     <SelectTrigger className="w-[180px] h-8">
-                      <SelectValue placeholder="切换视图" />
+                      <SelectValue placeholder="选择分组" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="all">全部生词</SelectItem>
+                      <SelectItem value="all">所有词汇</SelectItem>
                       {groups.map(g => (
                         <SelectItem key={g.id} value={g.id}>
                           <div className="flex items-center justify-between w-full pr-2">
@@ -531,20 +509,6 @@ export default function HistoryPage() {
                     </SelectContent>
                   </Select>
 
-                  {isGroupView && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1.5 h-8"
-                      onClick={() => {
-                        setSharingGroupId(currentViewGroupId);
-                        setIsGroupShareModalOpen(true);
-                      }}
-                    >
-                      <Share2 className="w-3.5 h-3.5" />
-                      分享
-                    </Button>
-                  )}
 
                   {isGroupView && (
                     <DropdownMenu>
@@ -585,8 +549,8 @@ export default function HistoryPage() {
               onClick={() => setIsImportModalOpen(true)}
               className="gap-1.5"
             >
-              <Share2 className="w-3.5 h-3.5" />
-              密钥导入
+              <KeyRound className="w-3.5 h-3.5" />
+              四六级
             </Button>
 
             {isSelectionMode ? (
@@ -640,14 +604,14 @@ export default function HistoryPage() {
                 className="gap-1 sm:gap-2 px-2 sm:px-4"
               >
                 <FolderOpen className="w-4 h-4" />
-                管理分组
+                批量操作
               </Button>
             )}
 
             <Link href="/dictation">
               <Button variant="outline" className="gap-1 sm:gap-2 border-primary/20 text-primary hover:bg-primary/5 px-2 sm:px-4">
                 <PenTool className="w-4 h-4" />
-                去默写
+                默写复习
               </Button>
             </Link>
             <Button variant="outline" onClick={exportToCSV} disabled={words.length === 0} className="gap-1 sm:gap-2 px-2 sm:px-4">
@@ -659,23 +623,23 @@ export default function HistoryPage() {
               <AlertDialogTrigger asChild>
                 <Button variant="destructive" disabled={words.length === 0} className="gap-1 sm:gap-2 px-2 sm:px-4">
                   <Trash2 className="w-4 h-4" />
-                  {isGroupView ? "清空本组" : "清空"}
+                  {isGroupView ? "清空分组" : "清空"}
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>
-                    {isGroupView ? "确定要清空该分组吗？" : "确定要清空生词本吗？"}
+                    {isGroupView ? "确定要清空分组中的所有单词吗？" : "确定要清空所有单词记录吗？"}
                   </AlertDialogTitle>
                   <AlertDialogDescription>
                     {isGroupView
-                      ? `此操作将把 ${totalCount} 个单词移出该分组，但单词仍会保留在您的总生词本中。`
-                      : `此操作将永久删除您保存的所有 ${totalCount} 个单词，该操作不可撤销。`}
+                      ? `此操作将从分组中移除 ${totalCount} 个单词，但不会删除单词本身。如果需要彻底删除，请单独操作。`
+                      : `此操作将永久删除所有 ${totalCount} 个单词记录，且无法恢复。`}
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>取消</AlertDialogCancel>
-                  <AlertDialogAction onClick={handleClearAll} className="bg-red-600 hover:bg-red-700">确定清空</AlertDialogAction>
+                  <AlertDialogAction onClick={handleClearAll} className="bg-red-600 hover:bg-red-700">确认清空</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -689,20 +653,15 @@ export default function HistoryPage() {
           </div>
         ) : words.length === 0 ? (
           <div className="text-center py-20 bg-white dark:bg-card rounded-xl border border-gray-100 dark:border-border shadow-sm">
-            <p className="text-gray-500 dark:text-muted-foreground text-lg">生词本空空如也，快去查几个单词吧！</p>
+            <p className="text-gray-500 dark:text-muted-foreground text-lg">还没有保存任何单词，去首页查几个吧！</p>
             <Link href="/">
-              <Button className="mt-4">返回首页查词</Button>
+              <Button className="mt-4">去查单词吧 →</Button>
             </Link>
           </div>
         ) : (
-          <div style={{ height: 'calc(100vh - 220px)' }}>
-            <VirtuosoGrid
-              data={words}
-              components={{
-                List: GridList,
-                Item: GridItem,
-              }}
-              itemContent={(index, item) => (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {words.map((item, index) => (
                 <WordCard
                   key={item.id}
                   item={item}
@@ -716,14 +675,28 @@ export default function HistoryPage() {
                   onDragEnter={handleDragEnter}
                   onTouchStart={handleDragStart}
                   onTouchMove={handleTouchMove}
-                  onTouchEnd={() => setIsDraggingSelection(false)}
+                  onTouchEnd={() => {
+                    isDraggingRef.current = false;
+                    dragStartIndexRef.current = null;
+                    document.body.style.userSelect = '';
+                  }}
                   onSetDeletingId={setDeletingId}
                   onDelete={handleDelete}
                 />
-              )}
-              endReached={loadMore}
-              overscan={200}
-            />
+              ))}
+            </div>
+            {hasMore && (
+              <div className="flex justify-center py-4">
+                <Button
+                  variant="outline"
+                  onClick={loadMore}
+                  disabled={isLoadingMore}
+                >
+                  {isLoadingMore ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+                  加载更多
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -732,9 +705,9 @@ export default function HistoryPage() {
       <Dialog open={isGroupModalOpen} onOpenChange={setIsGroupModalOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>添加到复习分组</DialogTitle>
+            <DialogTitle>添加单词到分组</DialogTitle>
             <DialogDescription>
-              将选中的 {selectedCount} 个单词添加到您的复习分组中，以便针对性复习。
+              已选 {selectedCount} 个单词，选择或创建一个分组将它们加入。
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
@@ -743,7 +716,7 @@ export default function HistoryPage() {
                 <label className="text-sm font-medium">创建新分组</label>
                 <div className="flex gap-2">
                   <Input
-                    placeholder="例如: 四级高频词汇"
+                    placeholder="例如：四级核心词汇"
                     value={newGroupName}
                     onChange={(e) => setNewGroupName(e.target.value)}
                     onFocus={() => setTargetGroupId('new')}
@@ -754,16 +727,16 @@ export default function HistoryPage() {
 
             {groups.length > 0 && (
               <div className="space-y-2">
-                <label className="text-sm font-medium">或选择已有分组</label>
+                <label className="text-sm font-medium">选择已有分组加入</label>
                 <Select value={targetGroupId} onValueChange={setTargetGroupId}>
                   <SelectTrigger>
-                    <SelectValue placeholder="选择分组" />
+                    <SelectValue placeholder="选择目标分组" />
                   </SelectTrigger>
                   <SelectContent>
                     {groups.length < 3 && <SelectItem value="new">-- 创建新分组 --</SelectItem>}
                     {groups.map(g => (
                       <SelectItem key={g.id} value={g.id}>
-                        {g.name} (已包含 {g._count?.ReviewGroupWord || 0} 词)
+                        {g.name} (包含 {g._count?.ReviewGroupWord || 0} 词)
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -775,7 +748,7 @@ export default function HistoryPage() {
             <Button variant="outline" onClick={() => setIsGroupModalOpen(false)}>取消</Button>
             <Button onClick={handleAddToGroup} disabled={isSavingGroup}>
               {isSavingGroup ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-              确定添加
+              确认添加
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -800,21 +773,11 @@ export default function HistoryPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Share Import Modal */}
+      {/* Key Import Modal */}
       <ShareImportModal
         isOpen={isImportModalOpen}
         onClose={() => setIsImportModalOpen(false)}
         onSuccess={handleImportSuccess}
-      />
-
-      {/* Group Share Modal */}
-      <GroupShareModal
-        groupId={sharingGroupId}
-        isOpen={isGroupShareModalOpen}
-        onClose={() => {
-          setIsGroupShareModalOpen(false);
-          setSharingGroupId("");
-        }}
       />
 
       {/* Delete Group Confirmation Modal */}
@@ -823,12 +786,12 @@ export default function HistoryPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>删除分组</AlertDialogTitle>
             <AlertDialogDescription>
-              确定要删除整个分组吗？分组内的单词仍会保留在您的总生词本中。
+              确定要删除该分组吗？分组中的单词不会被删除，但仍保留在你的词汇库中。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDeleteGroup} className="bg-red-600 hover:bg-red-700">确定删除</AlertDialogAction>
+            <AlertDialogAction onClick={confirmDeleteGroup} className="bg-red-600 hover:bg-red-700">确认删除</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

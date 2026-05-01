@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getProviderCandidates, withLlmFailover } from '@/lib/llmPool';
+import { createErrorResponse, createSuccessResponse } from '@/lib/apiErrorHandler';
 
 export async function POST(req: NextRequest) {
   try {
@@ -8,7 +9,7 @@ export async function POST(req: NextRequest) {
     
     const candidates = await getProviderCandidates();
     if (candidates.length === 0) {
-      return NextResponse.json({ error: 'No available providers' }, { status: 503 });
+      return createErrorResponse('No available providers', 503);
     }
 
     const result = await withLlmFailover(
@@ -25,8 +26,8 @@ export async function POST(req: NextRequest) {
       1 // Quota consumption
     );
 
-    return NextResponse.json(result);
+    return createSuccessResponse({ data: result });
   } catch (error: any) {
-    return NextResponse.json({ error: String(error?.message || error) }, { status: 500 });
+    return createErrorResponse(String(error?.message || error), 500);
   }
 }

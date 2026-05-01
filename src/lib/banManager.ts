@@ -39,21 +39,19 @@ export async function checkUserBan(userId: string): Promise<BanCheckResult> {
     return { isBanned: false };
   }
 
-  const userData = user as any;
-
-  if (userData.isBanned) {
-    if (userData.banExpiresAt && new Date() > new Date(userData.banExpiresAt)) {
+  if (user.isBanned) {
+    if (user.banExpiresAt && new Date() > new Date(user.banExpiresAt)) {
       await prisma.user.update({
         where: { id: userId },
-        data: { isBanned: false, banReason: null, banExpiresAt: null } as any
+        data: { isBanned: false, banReason: null, banExpiresAt: null }
       });
       return { isBanned: false };
     }
     
     return {
       isBanned: true,
-      reason: userData.banReason || 'Account banned',
-      expiresAt: userData.banExpiresAt ? new Date(userData.banExpiresAt) : undefined
+      reason: user.banReason || 'Account banned',
+      expiresAt: user.banExpiresAt ? new Date(user.banExpiresAt) : undefined
     };
   }
 
@@ -62,7 +60,7 @@ export async function checkUserBan(userId: string): Promise<BanCheckResult> {
 
 export async function checkIpBan(ipAddress: string): Promise<BanCheckResult> {
   try {
-    const ipBan = await (prisma as any).ipBan.findUnique({
+    const ipBan = await prisma.ipBan.findUnique({
       where: { ipAddress }
     });
 
@@ -78,7 +76,7 @@ export async function checkIpBan(ipAddress: string): Promise<BanCheckResult> {
     }
 
     if (ipBan.expiresAt && new Date() > new Date(ipBan.expiresAt)) {
-      await (prisma as any).ipBan.delete({
+      await prisma.ipBan.delete({
         where: { ipAddress }
       });
       return { isBanned: false };
@@ -90,7 +88,9 @@ export async function checkIpBan(ipAddress: string): Promise<BanCheckResult> {
       expiresAt: ipBan.expiresAt ? new Date(ipBan.expiresAt) : undefined
     };
   } catch {
-    return { isBanned: false };
+    // On database failure, default to denying access for safety
+    // (previously returned isBanned: false, which allowed banned users through)
+    return { isBanned: true, reason: 'Unable to verify ban status — access denied for safety' };
   }
 }
 
@@ -104,7 +104,7 @@ export async function recordViolation(
   const truncatedInput = inputValue.substring(0, 500);
 
   try {
-    await (prisma as any).securityViolation.create({
+    await prisma.securityViolation.create({
       data: {
         id: randomUUID(),
         userId,
@@ -120,7 +120,7 @@ export async function recordViolation(
 
   let recentViolations = 0;
   try {
-    recentViolations = await (prisma as any).securityViolation.count({
+    recentViolations = await prisma.securityViolation.count({
       where: {
         userId,
         detectedAt: {
@@ -143,14 +143,15 @@ export async function recordViolation(
           isBanned: true,
           banReason: '永久封禁：多次尝试提示词注入攻击',
           banExpiresAt: null
-        } as any
+        }
       });
       
       if (ipAddress) {
         try {
-          await (prisma as any).ipBan.upsert({
+          await prisma.ipBan.upsert({
             where: { ipAddress },
             create: {
+              id: randomUUID(),
               ipAddress,
               reason: '关联永久封禁账户',
               isPermanent: true
@@ -173,14 +174,15 @@ export async function recordViolation(
           isBanned: true,
           banReason: '临时封禁24小时：多次尝试提示词注入攻击',
           banExpiresAt: expiresAt
-        } as any
+        }
       });
       
       if (ipAddress) {
         try {
-          await (prisma as any).ipBan.upsert({
+          await prisma.ipBan.upsert({
             where: { ipAddress },
             create: {
+              id: randomUUID(),
               ipAddress,
               reason: '关联临时封禁账户',
               expiresAt
@@ -203,7 +205,7 @@ export async function recordViolation(
           isBanned: true,
           banReason: '临时封禁1小时：尝试提示词注入攻击',
           banExpiresAt: expiresAt
-        } as any
+        }
       });
       
       banApplied = true;

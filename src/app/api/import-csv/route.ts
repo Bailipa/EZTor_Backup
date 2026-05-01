@@ -1,7 +1,7 @@
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../auth/[...nextauth]/route";
+import { authOptions } from "@/lib/auth";
 import { handleApiError, createErrorResponse, createSuccessResponse } from '@/lib/apiErrorHandler';
 
 export async function POST(req: Request) {
@@ -51,6 +51,8 @@ export async function POST(req: Request) {
             },
             create: {
               ...wordData,
+              id: crypto.randomUUID(),
+              updatedAt: new Date(),
               userId: session.user.id
             }
           });

@@ -437,25 +437,14 @@ export function ShareImportModal({
     }
   };
 
-  const formatShareCode = (value: string) => {
-    const cleaned = value.replace(/[^a-zA-Z0-9-]/g, "").toUpperCase();
-    const parts = cleaned.split("-");
-    const formattedParts = parts.map((part) => part.slice(0, 3));
-    return formattedParts.join("-").slice(0, 11);
-  };
-
-  const handleShareCodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const formatted = formatShareCode(e.target.value);
-    setShareCode(formatted);
-  };
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="w-full max-w-[calc(100vw-2rem)] sm:max-w-2xl max-h-[calc(100vh-2rem)] overflow-y-auto p-4 sm:p-6">
         <DialogHeader className="mb-4">
-          <DialogTitle className="text-lg sm:text-xl">导入共享词库</DialogTitle>
+          <DialogTitle className="text-lg sm:text-xl">四六级词汇密钥导入</DialogTitle>
           <DialogDescription className="text-sm">
-            输入分享密钥或选择默认词库，将词汇导入到您的词库中
+            输入密钥或选择默认词库，一键导入到你的复习分组
           </DialogDescription>
         </DialogHeader>
 
@@ -494,7 +483,6 @@ export function ShareImportModal({
           )}
 
           <div className="space-y-3 sm:space-y-4">
-            <div>
               <h3 className="text-xs sm:text-sm font-medium mb-2 sm:mb-3">默认词库（推荐）</h3>
               {defaultVocabularies.isLoading ? (
                 <div className="space-y-2">
@@ -557,49 +545,6 @@ export function ShareImportModal({
                   ))}
                 </div>
               )}
-            </div>
-
-            <div className="relative py-2">
-              <div className="absolute inset-0 flex items-center">
-                <span className="w-full border-t" />
-              </div>
-              <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-background px-2 text-muted-foreground">
-                  或输入分享密钥
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-3 sm:space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="shareCode" className="text-xs sm:text-sm">分享密钥</Label>
-                <Input
-                  id="shareCode"
-                  placeholder="ABC-123-XYZ"
-                  value={shareCode}
-                  onChange={handleShareCodeChange}
-                  maxLength={11}
-                  className="font-mono uppercase tracking-wider text-sm sm:text-base"
-                  disabled={isImporting}
-                />
-                {validation.isValidating && (
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Loader2 className="size-3 animate-spin" />
-                    验证中...
-                  </div>
-                )}
-                {validation.isValid === true && (
-                  <div className="flex items-center gap-2 text-xs text-green-600">
-                    <CheckIcon className="size-3" />
-                    <span className="truncate">密钥有效：{validation.data?.wordCount} 个单词</span>
-                  </div>
-                )}
-                {validation.isValid === false && validation.error && (
-                  <div className="text-xs text-destructive break-words">
-                    {validation.error}
-                  </div>
-                )}
-              </div>
 
               <div className="space-y-2">
                 <Label htmlFor="customName" className="text-xs sm:text-sm">词库名称</Label>
@@ -670,7 +615,6 @@ export function ShareImportModal({
               </div>
             </div>
           </div>
-        </div>
 
         <DialogFooter className="flex flex-col sm:flex-row gap-2 sm:gap-3 pt-3 sm:pt-4 border-t mt-4 sm:mt-6">
           <Button
@@ -701,7 +645,7 @@ export function ShareImportModal({
                 导入中...
               </>
             ) : (
-              "导入词库"
+              "导入词汇"
             )}
           </Button>
         </DialogFooter>

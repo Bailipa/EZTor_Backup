@@ -1,10 +1,10 @@
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../auth/[...nextauth]/route";
+import { authOptions } from "@/lib/auth";
 import { validateInput, sanitizeWordList } from '@/lib/security';
 import { rateLimit, getClientKey } from '@/lib/rateLimit';
 import { detectBatchPromptInjection } from '@/lib/injectionDetector';
-import { checkUserBan, checkIpBan } from '@/lib/banManager';
+import { checkUserBan, checkIpBan, recordViolation } from '@/lib/banManager';
 import { API_QUOTA_EXHAUSTED_MESSAGE } from '@/lib/llmPool';
 import { TranslationService } from '@/services/TranslationService';
 import { CacheService } from '@/services/CacheService';
@@ -12,6 +12,7 @@ import { StreamHandler } from '@/services/StreamHandler';
 import { randomUUID } from 'crypto';
 import prisma from '@/lib/prisma';
 import { logger } from '@/lib/logger';
+import { createErrorResponse } from '@/lib/apiErrorHandler';
 
 const RECORD_TRANSLATIONS = true;
 
@@ -61,7 +62,7 @@ export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return createErrorResponse('未授权访问', 401);
     }
 
     const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0] ||
@@ -70,25 +71,19 @@ export async function POST(req: Request) {
     
     const userBanStatus = await checkUserBan(session.user.id);
     if (userBanStatus.isBanned) {
-      return NextResponse.json(
-        { error: userBanStatus.reason || 'Account banned' },
-        { status: 403 }
-      );
+      return createErrorResponse(userBanStatus.reason || 'Account banned', 403);
     }
 
     const ipBanStatus = await checkIpBan(clientIp);
     if (ipBanStatus.isBanned) {
-      return NextResponse.json(
-        { error: 'Access denied' },
-        { status: 403 }
-      );
+      return createErrorResponse('Access denied', 403);
     }
 
     const rateLimitKey = getClientKey(req, session.user.id);
     const rateLimitResult = await rateLimit(rateLimitKey);
     if (!rateLimitResult.success) {
       return NextResponse.json(
-        { error: 'Too many requests. Please try again later.' },
+        { success: false, error: 'Too many requests. Please try again later.' },
         { status: 429, headers: { 'Retry-After': '60' } }
       );
     }
@@ -97,32 +92,36 @@ export async function POST(req: Request) {
     const { words, options, targetGroupId } = body;
 
     if (!words || !Array.isArray(words) || words.length === 0) {
-      return NextResponse.json({ error: 'Words list is required' }, { status: 400 });
+      return createErrorResponse('Words list is required', 400);
     }
 
     const sanitizedWords = sanitizeWordList(words);
     const normalizedWords = sanitizedWords.map((w: string) => w.toLowerCase().trim()).filter(Boolean);
 
     if (normalizedWords.length === 0) {
-      return NextResponse.json({ error: 'Invalid words list' }, { status: 400 });
+      return createErrorResponse('Invalid words list', 400);
     }
 
     for (const word of normalizedWords) {
       const validation = validateInput(word);
       if (!validation.valid) {
         logger.warn(`Blocked potentially malicious input: ${validation.reason}`);
-        return NextResponse.json({ error: 'Invalid input detected' }, { status: 400 });
+        return createErrorResponse('Invalid input detected', 400);
       }
     }
 
-    detectBatchPromptInjection(normalizedWords);
+    const injectionResult = detectBatchPromptInjection(normalizedWords);
+    if (injectionResult.isInjection) {
+      await recordViolation(session.user.id, 'PROMPT_INJECTION', injectionResult.pattern || 'batch injection detected', clientIp, req.headers.get('user-agent') || undefined);
+      return createErrorResponse('Potentially harmful input detected', 400);
+    }
 
     if (targetGroupId) {
       const targetGroup = await prisma.reviewGroup.findUnique({
         where: { id: targetGroupId }
       });
       if (!targetGroup || targetGroup.userId !== session.user.id) {
-        return NextResponse.json({ error: 'Invalid target group' }, { status: 400 });
+        return createErrorResponse('Invalid target group', 400);
       }
     }
 
@@ -201,7 +200,7 @@ export async function POST(req: Request) {
     // Get provider candidates
     const providerCandidates = await translationService.getProviderCandidates();
     if (providerCandidates.length === 0) {
-      return NextResponse.json({ error: API_QUOTA_EXHAUSTED_MESSAGE }, { status: 503 });
+      return createErrorResponse(API_QUOTA_EXHAUSTED_MESSAGE, 503);
     }
 
     // Process translation
@@ -222,38 +221,24 @@ export async function POST(req: Request) {
     logger.error('API Error:', error);
     
     if (String(error?.message || '') === API_QUOTA_EXHAUSTED_MESSAGE) {
-      return NextResponse.json({ 
-        error: API_QUOTA_EXHAUSTED_MESSAGE 
-      }, { status: 503 });
+      return createErrorResponse(API_QUOTA_EXHAUSTED_MESSAGE, 503);
     }
     
     if (error?.code === 'SELF_SIGNED_CERT_IN_CHAIN' || 
         error?.message?.includes('certificate')) {
-      return NextResponse.json({ 
-        error: 'SSL 证书验证失败，请联系管理员检查证书配置',
-        details: error?.message
-      }, { status: 503 });
+      return createErrorResponse('SSL 证书验证失败，请联系管理员检查证书配置', 503);
     }
     
     if (/connection|timeout|network|ECONNREFUSED|ENOTFOUND/i.test(error?.message || '')) {
-      return NextResponse.json({ 
-        error: '无法连接到翻译服务，请检查网络连接',
-        details: error?.message
-      }, { status: 503 });
+      return createErrorResponse('无法连接到翻译服务，请检查网络连接', 503);
     }
     
     if (error?.message?.includes('SetLimitExceeded') || 
         error?.message?.includes('inference limit')) {
-      return NextResponse.json({ 
-        error: '模型配额已用尽，请联系管理员调整配额或切换模型',
-        details: error?.message
-      }, { status: 503 });
+      return createErrorResponse('模型配额已用尽，请联系管理员调整配额或切换模型', 503);
     }
     
-    return NextResponse.json({ 
-      error: 'Translation failed',
-      details: error?.message
-    }, { status: 500 });
+    return createErrorResponse('Translation failed', 500);
   }
 }
 

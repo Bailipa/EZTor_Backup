@@ -31,7 +31,11 @@ function cleanupStaleRequests() {
   }
 }
 
-setInterval(cleanupStaleRequests, CLEANUP_INTERVAL);
+const dedupCleanupTimer = setInterval(cleanupStaleRequests, CLEANUP_INTERVAL);
+// Allow the process to exit even if the timer is running
+if (typeof dedupCleanupTimer === 'object' && 'unref' in dedupCleanupTimer) {
+  dedupCleanupTimer.unref();
+}
 
 export function getPendingRequest<T>(key: string): Promise<T> | null {
   const request = pendingRequests.get(key);

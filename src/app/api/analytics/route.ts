@@ -1,8 +1,8 @@
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import prisma from '@/lib/prisma';
 import { getServerSession } from 'next-auth/next';
-import { authOptions } from '../auth/[...nextauth]/route';
+import { authOptions } from "@/lib/auth";
 
 export type EventType =
   | 'PAGE_VIEW'
@@ -84,7 +84,7 @@ export async function POST(req: Request) {
 
     const sessionId = req.headers.get('x-session-id') || generateSessionId();
 
-    await (prisma as any).analyticsEvent.create({
+    await prisma.analyticsEvent.create({
       data: {
         id: randomUUID(),
         eventType,
@@ -122,7 +122,7 @@ export async function GET(req: Request) {
       select: { isAdmin: true }
     });
 
-    if (!(user as any)?.isAdmin) {
+    if (!user?.isAdmin) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 
@@ -176,18 +176,18 @@ export async function GET(req: Request) {
     ]);
 
     const [totalTranslations, totalDictations, totalErrors] = await Promise.all([
-      (prisma as any).analyticsEvent.count({
+      prisma.analyticsEvent.count({
         where: { ...baseWhere, eventType: 'TRANSLATE' }
       }),
-      (prisma as any).analyticsEvent.count({
+      prisma.analyticsEvent.count({
         where: { ...baseWhere, eventType: { in: ['DICTATION_START', 'DICTATION_COMPLETE'] } }
       }),
-      (prisma as any).analyticsEvent.count({
+      prisma.analyticsEvent.count({
         where: { ...baseWhere, eventType: { in: ['ERROR', 'API_ERROR'] } }
       })
     ]);
 
-    const userTranslateEvents = await (prisma as any).analyticsEvent.findMany({
+    const userTranslateEvents = await prisma.analyticsEvent.findMany({
       where: { 
         ...baseWhere,
         eventType: 'TRANSLATE',
@@ -196,7 +196,7 @@ export async function GET(req: Request) {
       select: { metadata: true, createdAt: true, userId: true }
     });
 
-    const userTranslateErrorEvents = await (prisma as any).analyticsEvent.findMany({
+    const userTranslateErrorEvents = await prisma.analyticsEvent.findMany({
       where: { 
         ...baseWhere,
         eventType: { in: ['ERROR', 'API_ERROR'] },
@@ -255,7 +255,7 @@ export async function GET(req: Request) {
       }))
       .sort((a, b) => a.date.localeCompare(b.date));
 
-    const guestTranslateEvents = await (prisma as any).analyticsEvent.findMany({
+    const guestTranslateEvents = await prisma.analyticsEvent.findMany({
       where: { 
         createdAt: { gte: startDate }, 
         eventType: 'GUEST_TRANSLATE' 
@@ -263,7 +263,7 @@ export async function GET(req: Request) {
       select: { metadata: true, createdAt: true }
     });
 
-    const guestTranslateErrorEvents = await (prisma as any).analyticsEvent.findMany({
+    const guestTranslateErrorEvents = await prisma.analyticsEvent.findMany({
       where: { 
         createdAt: { gte: startDate }, 
         eventType: 'GUEST_TRANSLATE_ERROR' 
@@ -306,7 +306,7 @@ export async function GET(req: Request) {
       ? Math.round((totalGuestFound / totalGuestQueries) * 10000) / 100 
       : 0;
 
-    const translationRecords = await (prisma as any).translationRecord.findMany({
+    const translationRecords = await prisma.translationRecord.findMany({
       where: { createdAt: { gte: startDate } },
       select: { word: true, createdAt: true, responseTime: true }
     });
@@ -335,7 +335,7 @@ export async function GET(req: Request) {
       .slice(0, 20)
       .map(([word, count]) => ({ word, count }));
 
-    const dailyActiveUsers = await (prisma as any).analyticsEvent.groupBy({
+    const dailyActiveUsers = await prisma.analyticsEvent.groupBy({
       by: ['userId'],
       where: { 
         ...baseWhere,
@@ -346,7 +346,7 @@ export async function GET(req: Request) {
 
     const dau = dailyActiveUsers.length;
 
-    const eventsByType = await (prisma as any).analyticsEvent.groupBy({
+    const eventsByType = await prisma.analyticsEvent.groupBy({
       by: ['eventType'],
       where: baseWhere,
       _count: true
@@ -357,7 +357,7 @@ export async function GET(req: Request) {
       eventTypeMap[item.eventType] = item._count;
     });
 
-    const events = await (prisma as any).analyticsEvent.findMany({
+    const events = await prisma.analyticsEvent.findMany({
       where: baseWhere,
       select: { createdAt: true },
       orderBy: { createdAt: 'asc' }
@@ -383,7 +383,7 @@ export async function GET(req: Request) {
       }))
       .sort((a, b) => a.date.localeCompare(b.date));
 
-    const recentEventsRaw = await (prisma as any).analyticsEvent.findMany({
+    const recentEventsRaw = await prisma.analyticsEvent.findMany({
       where: baseWhere,
       orderBy: { createdAt: 'desc' },
       take: 50,
@@ -494,7 +494,7 @@ export async function DELETE(req: Request) {
       select: { isAdmin: true }
     });
 
-    if (!(user as any)?.isAdmin) {
+    if (!user?.isAdmin) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 
@@ -526,7 +526,7 @@ export async function DELETE(req: Request) {
       : [];
     const excludedUserIds = excludedUsers.map((u: { id: string }) => u.id);
 
-    const eventsRaw = await (prisma as any).analyticsEvent.findMany({
+    const eventsRaw = await prisma.analyticsEvent.findMany({
       where: { 
         createdAt: { gte: startDate },
         ...(excludeTestUsers && excludedUserIds.length > 0 

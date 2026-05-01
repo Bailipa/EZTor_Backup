@@ -122,7 +122,7 @@ export default class PublicWordService {
 
   async getWordsNeedingRefresh(publicCachedWords: any[]): Promise<string[]> {
     return publicCachedWords
-      .filter((pw: any) => !pw.translation || pw.translation.trim() === '' || !pw.pos)
+      .filter((pw: any) => !pw.translation || pw.translation.trim() === '' || !pw.pos || !pw.example || pw.example.trim() === '')
       .map((pw: any) => pw.word);
   }
 }

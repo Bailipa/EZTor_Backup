@@ -1,0 +1,32 @@
+diff --git a/node_modules/next-auth/core/lib/csrf-token.js b/node_modules/next-auth/core/lib/csrf-token.js
+index 4d89aff..825b26e 100644
+--- a/node_modules/next-auth/core/lib/csrf-token.js
++++ b/node_modules/next-auth/core/lib/csrf-token.js
+@@ -12,7 +12,10 @@ function createCSRFToken({
+   bodyValue
+ }) {
+   if (cookieValue) {
+-    const [csrfToken, csrfTokenHash] = cookieValue.split("|");
++    // CloudBase reverse proxy URL-encodes pipe | as %7C in cookie values.
++    // Decode before splitting to ensure proper CSRF token validation.
++    const decodedCookieValue = cookieValue.replace(/%7C/gi, '|');
++    const [csrfToken, csrfTokenHash] = decodedCookieValue.split("|");
+     const expectedCsrfTokenHash = (0, _crypto.createHash)("sha256").update(`${csrfToken}${options.secret}`).digest("hex");
+     if (csrfTokenHash === expectedCsrfTokenHash) {
+       const csrfTokenVerified = isPost && csrfToken === bodyValue;
+diff --git a/node_modules/next-auth/src/core/lib/csrf-token.ts b/node_modules/next-auth/src/core/lib/csrf-token.ts
+index cd61492..dc8f762 100644
+--- a/node_modules/next-auth/src/core/lib/csrf-token.ts
++++ b/node_modules/next-auth/src/core/lib/csrf-token.ts
+@@ -30,7 +30,10 @@ export function createCSRFToken({
+   bodyValue,
+ }: CreateCSRFTokenParams) {
+   if (cookieValue) {
+-    const [csrfToken, csrfTokenHash] = cookieValue.split("|")
++    // CloudBase reverse proxy URL-encodes pipe | as %7C in cookie values.
++    // Decode before splitting to ensure proper CSRF token validation.
++    const decodedCookieValue = cookieValue.replace(/%7C/gi, "|")
++    const [csrfToken, csrfTokenHash] = decodedCookieValue.split("|")
+     const expectedCsrfTokenHash = createHash("sha256")
+       .update(`${csrfToken}${options.secret}`)
+       .digest("hex")

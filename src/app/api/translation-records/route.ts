@@ -1,7 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
+﻿import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { authOptions } from "@/lib/auth";
 import prisma from '@/lib/prisma';
 
 const MAX_RECORDS_PER_USER = 1000;
@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
       select: { isAdmin: true }
     });
 
-    if (!(user as any)?.isAdmin) {
+    if (!user?.isAdmin) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 
@@ -213,7 +213,7 @@ export async function DELETE(req: NextRequest) {
       select: { isAdmin: true }
     });
 
-    if (!(user as any)?.isAdmin) {
+    if (!user?.isAdmin) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 

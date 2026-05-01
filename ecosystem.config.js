@@ -13,3 +13,6 @@ module.exports = {
     }
   }]
 };
+
+// Cron job for cleanup (add to system crontab or use a scheduler):
+// 0 3 * * * curl -X POST http://localhost:3000/api/cron/cleanup [-H "Authorization: Bearer $CRON_SECRET"]

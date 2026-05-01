@@ -123,7 +123,7 @@ class TranslationCache {
     let evicted = 0;
 
     while (current && evicted < count) {
-      const nextTail = this.cache.get(current)?.prev;
+      const nextTail = this.cache.get(current)?.prev ?? null;
       this.delete(current);
       current = nextTail;
       evicted++;

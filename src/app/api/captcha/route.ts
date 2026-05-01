@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import svgCaptcha from 'svg-captcha';
 import crypto from 'crypto';
 import { getRequiredEnvVar } from '@/lib/envValidator';
+import { createSuccessResponse, createErrorResponse } from '@/lib/apiErrorHandler';
 
 const SECRET_KEY = getRequiredEnvVar('NEXTAUTH_SECRET');
 
@@ -43,13 +44,13 @@ export async function GET() {
     
     const imageBase64 = svgToBase64(captcha.data);
     
-    return NextResponse.json({
+    return createSuccessResponse({
       image: imageBase64,
       hash: hash,
       timestamp: timestamp
     });
   } catch (error: any) {
     console.error("CAPTCHA Generation Error:", error);
-    return NextResponse.json({ error: 'Failed to generate captcha' }, { status: 500 });
+    return createErrorResponse('Failed to generate captcha', 500);
   }
 }

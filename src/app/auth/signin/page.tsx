@@ -1,6 +1,5 @@
 "use client";
 
-import { signIn } from "next-auth/react";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -45,24 +44,50 @@ export default function SignIn() {
     }
 
     try {
-      const res = await signIn("credentials", {
-        username,
-        password,
-        captchaInput,
-        captchaHash: captchaData.hash,
-        captchaTimestamp: captchaData.timestamp.toString(),
-        redirect: false,
+      // Use custom login API to bypass NextAuth CSRF issues with CloudBase proxy
+      const res = await fetch("/api/auth/custom-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username,
+          password,
+          captchaInput,
+          captchaHash: captchaData.hash,
+          captchaTimestamp: captchaData.timestamp.toString(),
+        }),
       });
 
-      if (res?.error) {
-        setError(res.error);
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); } catch { data = null; }
+
+      if (!data) {
+        setError(`服务器返回非JSON响应 (HTTP ${res.status}): ${text.substring(0, 200)}`);
+        console.error("[Login] Non-JSON response:", res.status, text.substring(0, 500));
+      } else if (!res.ok || data.error) {
+        setError(data.error || "登录失败");
         fetchCaptcha();
       } else {
+        // Debug: check if session cookie was set
+        console.log("[Login] Success:", data);
+        console.log("[Login] Cookies after login:", document.cookie);
+
+        // Wait a moment for cookie to be set, then verify session
+        await new Promise(r => setTimeout(r, 500));
+        try {
+          const sessionRes = await fetch("/api/auth/session");
+          const sessionData = await sessionRes.json();
+          console.log("[Login] Session check:", sessionData);
+        } catch (e) {
+          console.error("[Login] Session check failed:", e);
+        }
+
         router.push("/");
         router.refresh();
       }
     } catch (err) {
-      setError("发生未知错误");
+      console.error("[Login] Exception:", err);
+      setError(`请求失败: ${err instanceof Error ? err.message : "未知错误"}`);
     } finally {
       setIsLoading(false);
     }

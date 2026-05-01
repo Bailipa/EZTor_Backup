@@ -1,0 +1,7 @@
+1:I[39756,["/_next/static/chunks/0-hln.jc84w7_.js","/_next/static/chunks/00-csyj9a6t-x.js"],"LoadingBoundaryProvider"]
+2:"$Sreact.fragment"
+3:I[39756,["/_next/static/chunks/0-hln.jc84w7_.js","/_next/static/chunks/00-csyj9a6t-x.js"],"default"]
+4:I[48187,["/_next/static/chunks/0-hln.jc84w7_.js","/_next/static/chunks/00-csyj9a6t-x.js","/_next/static/chunks/0-iav_2evqu~o.js","/_next/static/chunks/0j427v9l9c5d0.js"],"default"]
+5:I[37457,["/_next/static/chunks/0-hln.jc84w7_.js","/_next/static/chunks/00-csyj9a6t-x.js"],"default"]
+6:[]
+0:{"rsc":["$","$L1",null,{"loading":[["$","div","l",{"className":"min-h-screen flex items-center justify-center bg-gray-50/50 dark:bg-background","children":["$","div",null,{"className":"w-full max-w-sm space-y-6 animate-pulse","children":[["$","div",null,{"className":"h-8 w-32 bg-muted rounded mx-auto"}],["$","div",null,{"className":"h-10 bg-muted rounded"}],["$","div",null,{"className":"h-10 bg-muted rounded"}],["$","div",null,{"className":"h-10 bg-muted rounded"}],["$","div",null,{"className":"h-10 bg-primary/30 rounded"}]]}]}],[],[]],"children":["$","$2","c",{"children":[null,["$","$L3",null,{"parallelRouterKey":"children","error":"$4","errorStyles":[],"errorScripts":[["$","script","script-0",{"src":"/_next/static/chunks/0-iav_2evqu~o.js","async":true}],["$","script","script-1",{"src":"/_next/static/chunks/0j427v9l9c5d0.js","async":true}]],"template":["$","$L5",null,{}]}]]}]}],"isPartial":false,"staleTime":300,"varyParams":"$W6","buildId":"s0tFeg0fxl6eaOAES8K4n"}

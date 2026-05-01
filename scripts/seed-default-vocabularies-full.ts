@@ -77,69 +77,59 @@ async function batchImportWords(
   let imported = 0;
   let skipped = 0;
   
-  // 优化 SQLite 性能
-  await prisma.$executeRaw`PRAGMA synchronous = OFF`;
-  await prisma.$executeRaw`PRAGMA journal_mode = MEMORY`;
-  
-  try {
-    await prisma.$transaction(async (tx) => {
-      for (let i = 0; i < words.length; i += batchSize) {
-        const batch = words.slice(i, i + batchSize);
+  await prisma.$transaction(async (tx) => {
+    for (let i = 0; i < words.length; i += batchSize) {
+      const batch = words.slice(i, i + batchSize);
+      
+      for (const wordData of batch) {
+        const normalizedWord = wordData.word.toLowerCase().trim();
         
-        for (const wordData of batch) {
-          const normalizedWord = wordData.word.toLowerCase().trim();
-          
-          // 检查是否已存在
-          const existing = await tx.word.findUnique({
-            where: {
-              word_userId: {
-                word: normalizedWord,
-                userId
-              }
-            }
-          });
-          
-          if (existing) {
-            skipped++;
-            continue;
-          }
-          
-          // 创建单词
-          const word = await tx.word.create({
-            data: {
+        // 检查是否已存在
+        const existing = await tx.word.findUnique({
+          where: {
+            word_userId: {
               word: normalizedWord,
-              phonetic: wordData.phonetic,
-              pos: wordData.pos,
-              translation: wordData.translation,
-              example: wordData.example,
-              exampleTranslation: wordData.exampleTranslation,
               userId
             }
-          });
-          
-          // 创建分组关联
-          await tx.reviewGroupWord.create({
-            data: {
-              reviewGroupId: groupId,
-              wordId: word.id
-            }
-          });
-          
-          imported++;
+          }
+        });
+        
+        if (existing) {
+          skipped++;
+          continue;
         }
         
-        // 显示进度
-        const processed = Math.min(i + batchSize, words.length);
-        if (processed % 500 === 0 || processed === words.length) {
-          console.log(`    进度：${processed}/${words.length} (${Math.round(processed / words.length * 100)}%)`);
-        }
+        // 创建单词
+        const word = await tx.word.create({
+          data: {
+            word: normalizedWord,
+            phonetic: wordData.phonetic,
+            pos: wordData.pos,
+            translation: wordData.translation,
+            example: wordData.example,
+            exampleTranslation: wordData.exampleTranslation,
+            userId
+          }
+        });
+        
+        // 创建分组关联
+        await tx.reviewGroupWord.create({
+          data: {
+            reviewGroupId: groupId,
+            wordId: word.id
+          }
+        });
+        
+        imported++;
       }
-    });
-  } finally {
-    // 恢复 SQLite 设置
-    await prisma.$executeRaw`PRAGMA synchronous = FULL`;
-    await prisma.$executeRaw`PRAGMA journal_mode = DELETE`;
-  }
+      
+      // 显示进度
+      const processed = Math.min(i + batchSize, words.length);
+      if (processed % 500 === 0 || processed === words.length) {
+        console.log(`    进度：${processed}/${words.length} (${Math.round(processed / words.length * 100)}%)`);
+      }
+    }
+  });
   
   return { imported, skipped };
 }

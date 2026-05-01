@@ -3,6 +3,8 @@ import { NextRequest } from 'next/server';
 const CSRF_EXEMPT_PATHS = [
   '/api/auth',
   '/api/captcha',
+  '/api/login',
+  '/api/logout',
 ];
 
 const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
@@ -16,6 +18,8 @@ function getAllowedOrigins(host: string): string[] {
     `http://${host}`,
     `https://${host}`,
     process.env.NEXT_PUBLIC_APP_URL,
+    // Allow CloudBase custom domain and internal domain
+    'https://eztor.dogeggcode.cyou',
   ].filter(Boolean) as string[];
 }
 

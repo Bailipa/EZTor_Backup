@@ -110,15 +110,15 @@ await prisma.$executeRawUnsafe(`UPDATE LlmApiProvider SET ${setClause} WHERE id 
 - 类型安全完全依赖手动维护
 - 与 Prisma schema 不同步
 
-### 5.5 NextAuth middleware 已废弃
+### 5.5 ~~NextAuth middleware 已废弃~~ → ✅ 已修复
 
-**文件**：`src/middleware.ts`
+**文件**：`src/proxy.ts`（原 `src/middleware.ts`）
 
-Next.js 16 构建时已发出警告：
+Next.js 16 构建时曾发出警告：
 
 > ⚠ The "middleware" file convention is deprecated. Please use "proxy" instead.
 
-这意味着当前认证中间件在未来版本可能完全失效。
+**已修复** — 已将 `src/middleware.ts` 迁移为 `src/proxy.ts`，遵循 Next.js 16 新规范。`middleware` 导出已重命名为 `proxy`，所有 CSRF、认证和管理员检查功能保持正常。
 
 ---
 

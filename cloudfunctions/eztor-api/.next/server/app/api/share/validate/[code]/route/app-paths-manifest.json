@@ -1,0 +1,3 @@
+{
+  "/api/share/validate/[code]/route": "app/api/share/validate/[code]/route.js"
+}

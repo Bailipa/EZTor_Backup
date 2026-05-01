@@ -1,7 +1,7 @@
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../../auth/[...nextauth]/route";
+import { authOptions } from "@/lib/auth";
 
 export const dynamic = 'force-dynamic';
 
@@ -34,14 +34,14 @@ export async function GET(req: Request) {
         SELECT w.* FROM Word w
         JOIN ReviewGroupWord rgw ON w.id = rgw.wordId
         WHERE rgw.reviewGroupId = ${groupId}
-        ORDER BY RANDOM() 
+        ORDER BY RAND() 
         LIMIT ${limit}
       `;
     } else {
       // Fallback: Fetch random words from the PUBLIC word bank
       words = await prisma.$queryRaw`
         SELECT * FROM PublicWord 
-        ORDER BY RANDOM() 
+        ORDER BY RAND() 
         LIMIT ${limit}
       `;
     }

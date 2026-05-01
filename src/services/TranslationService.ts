@@ -112,7 +112,7 @@ export interface TranslationResult {
   translation: string;
   example: string;
   exampleTranslation: string;
-  fromCache?: boolean;
+  fromCache: boolean;
 }
 
 export class TranslationService {
@@ -157,6 +157,7 @@ export class TranslationService {
           translation: '当前功能非英语不予翻译',
           example: '',
           exampleTranslation: '',
+          fromCache: false
         });
       } 
       // 检测句子输入
@@ -168,6 +169,7 @@ export class TranslationService {
           translation: '当前功能不能翻译句子，翻译句子请使用Translate Only',
           example: '',
           exampleTranslation: '',
+          fromCache: false
         });
       } 
       // 正常单词
@@ -209,41 +211,54 @@ export class TranslationService {
   }
 
   async waitForPendingRequests(words: string[]): Promise<{ completedResults: TranslationResult[], stillNeedFetch: string[] }> {
-    const CONCURRENT_WAIT_MS = 500;
-    const MAX_WAIT_ATTEMPTS = 10;
-    let stillNeedFetch = [...words];
+    const stillNeedFetch = [...words];
     const completedResults: TranslationResult[] = [];
-    
-    for (let attempt = 0; attempt < MAX_WAIT_ATTEMPTS; attempt++) {
-      const pendingKey = `translate:${stillNeedFetch.sort().join(',')}`;
-      const pendingRequest = getPendingRequest(pendingKey);
+    const CONCURRENT_TIMEOUT_MS = 5000;
+
+    // Wait for individual word-level pending requests using Promise-based approach
+    const wordPromises = stillNeedFetch.map(async (word) => {
+      const pendingKey = `translate:${word.toLowerCase()}`;
+      const pendingRequest = getPendingRequest<any[]>(pendingKey);
       
       if (pendingRequest) {
-        console.log(`[Concurrent] Waiting for pending request (attempt ${attempt + 1}): ${pendingKey}`);
-        await new Promise(resolve => setTimeout(resolve, CONCURRENT_WAIT_MS));
-        
-        // 再次检查completedRequests（可能刚刚处理完）
-        const { completedResults: newCompletedResults, stillNeedFetch: newStillNeedFetch } = await this.checkConcurrentRequests(stillNeedFetch);
-        
-        if (newCompletedResults.length > 0) {
-          completedResults.push(...newCompletedResults);
+        try {
+          // Wait for the pending request with a timeout
+          const result = await Promise.race([
+            pendingRequest,
+            new Promise<null>((_, reject) => setTimeout(() => reject(new Error('timeout')), CONCURRENT_TIMEOUT_MS)),
+          ]);
+          
+          if (result && Array.isArray(result)) {
+            const found = result.find((r: any) => r.word.toLowerCase() === word.toLowerCase());
+            if (found) {
+              return {
+                word: this.inputWordMap.get(found.word.toLowerCase()) || found.word,
+                phonetic: found.phonetic || '',
+                pos: found.pos || '',
+                translation: found.translation,
+                example: found.example || '',
+                exampleTranslation: found.exampleTranslation || '',
+                fromCache: true
+              };
+            }
+          }
+        } catch {
+          // Timeout or error, this word still needs fetching
         }
-        
-        if (newStillNeedFetch.length === 0) {
-          console.log(`[Concurrent] All words found after waiting`);
-          return { completedResults, stillNeedFetch: [] };
-        }
-        
-        stillNeedFetch = newStillNeedFetch;
-      } else {
-        break;
+      }
+      return null;
+    });
+
+    const results = await Promise.all(wordPromises);
+    
+    for (let i = 0; i < results.length; i++) {
+      if (results[i]) {
+        completedResults.push(results[i]);
+        stillNeedFetch[i] = ''; // Mark as completed
       }
     }
-    
-    // 等待循环结束后，最后一次检查completedRequests
-    const { completedResults: finalCompletedResults, stillNeedFetch: finalStillNeedFetch } = await this.checkConcurrentRequests(stillNeedFetch);
-    completedResults.push(...finalCompletedResults);
-    
+
+    const finalStillNeedFetch = stillNeedFetch.filter(w => w !== '');
     return { completedResults, stillNeedFetch: finalStillNeedFetch };
   }
 
@@ -266,59 +281,68 @@ export class TranslationService {
       exampleTranslation: item.exampleTranslation || null,
     })).filter((w: any) => w.word);
 
-    for (const wordData of wordsToSave) {
-       try {
-         const savedWord = await prisma.word.upsert({
-           where: { 
-             word_userId: {
-               word: wordData.word,
-               userId: this.session.user.id
-             }
-           },
-           update: wordData,
-           create: {
-             ...wordData,
-             id: randomUUID(),
-             userId: this.session.user.id,
-             updatedAt: new Date(),
-           }
-         });
+    if (wordsToSave.length === 0) return;
 
-         // 如果指定了目标分组，将这个新解析的词加入分组
-         if (targetGroupId && savedWord) {
-           try {
-             await prisma.reviewGroupWord.create({
-              data: { id: randomUUID(), reviewGroupId: targetGroupId, wordId: savedWord.id }
-            });
-           } catch (e: any) {
-             if (e.code !== 'P2002') console.error("Failed to add new word to group:", e);
-           }
-         }
-       } catch (dbErr: any) {
-         console.error(`Failed to save word ${wordData.word}:`, dbErr);
-       }
+    // Batch upsert words using a transaction to reduce N+1 queries
+    await prisma.$transaction(async (tx) => {
+      const savedWords: { id: string; word: string }[] = [];
 
-        // 保存到公共库 (带质量评分和乐观锁)
+      for (const wordData of wordsToSave) {
         try {
-         const qualityResult = calculateQualityScore(
-           wordData.word,
-           wordData.phonetic,
-           wordData.pos,
-           wordData.translation,
-           wordData.example,
-           wordData.exampleTranslation
-         );
+          const savedWord = await tx.word.upsert({
+            where: { 
+              word_userId: {
+                word: wordData.word,
+                userId: this.session.user.id
+              }
+            },
+            update: wordData,
+            create: {
+              ...wordData,
+              id: randomUUID(),
+              userId: this.session.user.id,
+              updatedAt: new Date(),
+            }
+          });
+          savedWords.push({ id: savedWord.id, word: savedWord.word });
+        } catch (dbErr: any) {
+          console.error(`Failed to save word ${wordData.word}:`, dbErr);
+        }
+      }
 
-         // 使用upsert + 质量评分条件，避免并发覆盖问题
-         // 只有当新数据质量更高时才更新
-          const existingPublicWord = await prisma.publicWord.findUnique({
+      // Batch add words to review group if specified
+      if (targetGroupId && savedWords.length > 0) {
+        const groupWordData = savedWords.map(w => ({
+          id: randomUUID(),
+          reviewGroupId: targetGroupId,
+          wordId: w.id,
+        }));
+        try {
+          await tx.reviewGroupWord.createMany({ data: groupWordData, skipDuplicates: true });
+        } catch (e: any) {
+          if (e.code !== 'P2002') console.error("Failed to add words to group:", e);
+        }
+      }
+
+      // Batch handle public words
+      for (const wordData of wordsToSave) {
+        try {
+          const qualityResult = calculateQualityScore(
+            wordData.word,
+            wordData.phonetic,
+            wordData.pos,
+            wordData.translation,
+            wordData.example,
+            wordData.exampleTranslation
+          );
+
+          const existingPublicWord = await tx.publicWord.findUnique({
             where: { word: wordData.word }
           });
 
           if (!existingPublicWord) {
-            // 不存在则创建
             try {
-              await prisma.publicWord.create({
+              await tx.publicWord.create({
                 data: {
                   id: randomUUID(),
                   word: wordData.word,
@@ -341,18 +365,16 @@ export class TranslationService {
                 exampleTranslation: wordData.exampleTranslation || null
               });
             } catch (createErr: any) {
-              // 并发创建冲突，忽略（另一个请求已经创建）
               if (createErr.code !== 'P2002') {
                 console.error("Failed to create public word:", createErr);
               }
             }
           } else if (qualityResult.score > existingPublicWord.qualityScore) {
-            // 只有质量更高时才更新，使用version作为乐观锁
             try {
-              const updateResult = await prisma.publicWord.updateMany({
+              const updateResult = await tx.publicWord.updateMany({
                 where: { 
                   word: wordData.word,
-                  version: existingPublicWord.version  // 乐观锁
+                  version: existingPublicWord.version
                 },
                 data: {
                   translation: wordData.translation,
@@ -364,9 +386,7 @@ export class TranslationService {
                   version: { increment: 1 }
                 }
               });
-              if (updateResult.count === 0) {
-                console.log(`[PublicWord] Concurrent update detected for "${wordData.word}", skipped`);
-              } else {
+              if (updateResult.count > 0) {
                 await cascadePublicWordToPrivate({
                   word: wordData.word,
                   translation: wordData.translation,
@@ -380,10 +400,11 @@ export class TranslationService {
               console.error("Failed to update public word:", updateErr);
             }
           }
-       } catch (publicDbErr: any) {
-         console.error("Failed to save to public word:", publicDbErr);
-       }
-    }
+        } catch (publicDbErr: any) {
+          console.error("Failed to save to public word:", publicDbErr);
+        }
+      }
+    });
 
     console.log(`Saved ${wordsToSave.length} words to DB during stream for user ${this.session.user.id}.`);
   }
@@ -445,25 +466,36 @@ export class TranslationService {
         }
       }
 
-      // 保证数据库写入完成再关闭流
-      if (aiParsedResults.length > 0) {
-        await this.saveWordsToDatabase(aiParsedResults, targetGroupId);
-      }
-
     } catch (err) {
       console.error('Stream processing error:', err);
-      controller.error(err);
-    } finally {
-      // 将AI处理结果保存到completed缓存，供后续并发请求使用
+      // 先将已解析的结果保存到缓存，再关闭流
       if (aiParsedResults.length > 0) {
-        // 为每个单词单独保存结果
         for (const result of aiParsedResults) {
           const wordKey = `translate:${result.word.toLowerCase()}`;
-          // 使用resolvePendingRequest保存单个单词的结果
           resolvePendingRequest(wordKey, [result]);
         }
       }
-      controller.close();
+      controller.error(err);
+      return; // Don't try to save to DB on stream error
+    }
+
+    // 先关闭流让前端收到完整数据，再执行耗时的数据库写入
+    // 将AI处理结果保存到completed缓存，供后续并发请求使用
+    if (aiParsedResults.length > 0) {
+      for (const result of aiParsedResults) {
+        const wordKey = `translate:${result.word.toLowerCase()}`;
+        resolvePendingRequest(wordKey, [result]);
+      }
+    }
+    controller.close();
+
+    // 流已关闭，后台异步写入数据库（不阻塞前端）
+    if (aiParsedResults.length > 0) {
+      try {
+        await this.saveWordsToDatabase(aiParsedResults, targetGroupId);
+      } catch (dbErr) {
+        console.error('Background DB save failed:', dbErr);
+      }
     }
   }
 

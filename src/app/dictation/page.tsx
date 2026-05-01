@@ -15,7 +15,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useAnalytics } from "@/lib/analytics";
 import { usePageView } from "@/lib/analytics";
-import { speakText } from "@/lib/ttsBrowser";
+import { speakText, stopSpeech } from "@/lib/ttsBrowser";
 
 type QuizMode = 'dictation' | 'sentence_blank';
 
@@ -71,6 +71,9 @@ export default function DictationPage() {
   const [customSearchQuery, setCustomSearchQuery] = useState("");
   
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // 用于防止旧 words 数据触发 TTS 播放
+  const wordsVersionRef = useRef(0);
 
   // Fetch a random batch of words for dictation
   const fetchWords = async () => {
@@ -156,10 +159,10 @@ export default function DictationPage() {
 
   // 自动播放当前单词发音
   useEffect(() => {
-    if (mode === 'dictation' && words.length > 0 && !isChecked && !isFinished && !isMuted) {
-       playAudio(words[currentIndex].word);
+    if (mode === 'dictation' && words.length > 0 && !isChecked && !isFinished && !isMuted && !isLoading) {
+       speakText(words[currentIndex].word);
     }
-  }, [currentIndex, mode, words, isChecked, isFinished, isMuted]);
+  }, [currentIndex, mode, words, isChecked, isFinished, isMuted, isLoading]);
 
   const currentWord = words[currentIndex];
 
@@ -246,6 +249,8 @@ export default function DictationPage() {
   }, []);
 
   const restartQuiz = () => {
+    stopSpeech(); // 立即停止当前播放
+    wordsVersionRef.current++;
     setScore({ correct: 0, total: 0 });
     setCurrentIndex(0);
     setIsFinished(false);
@@ -258,6 +263,8 @@ export default function DictationPage() {
 
   const startRetest = () => {
     if (mistakes.length === 0) return;
+    stopSpeech(); // 立即停止当前播放
+    wordsVersionRef.current++;
     setWords([...mistakes]); // 将错题作为新的测试题库
     setScore({ correct: 0, total: 0 });
     setCurrentIndex(0);

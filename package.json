@@ -4,22 +4,19 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest",
     "test:ui": "vitest --ui",
-    "test:coverage": "vitest --coverage"
+    "test:coverage": "vitest --coverage",
+    "postinstall": "npx patch-package"
   },
   "dependencies": {
-    "@libsql/client": "^0.17.2",
     "@lobehub/tts": "^5.1.2",
-    "@next/swc-darwin-arm64": "^16.2.3",
-    "@prisma/adapter-libsql": "^7.5.0",
     "@prisma/client": "^5.14.0",
     "@wrksz/themes": "^0.7.9",
     "bcryptjs": "^3.0.3",
-    "better-sqlite3": "^12.8.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "csv-parse": "^6.2.1",
@@ -52,6 +49,7 @@
     "@vitest/coverage-v8": "^1.6.1",
     "eslint": "^9",
     "eslint-config-next": "^16.2.3",
+    "patch-package": "^8.0.1",
     "prisma": "^5.14.0",
     "tailwindcss": "^4",
     "tsx": "^4.21.0",

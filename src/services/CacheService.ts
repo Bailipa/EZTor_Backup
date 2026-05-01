@@ -29,7 +29,7 @@ export class CacheService {
     // 查找数据库中已经存在的单词
     const cachedWords = await prisma.$queryRaw<any[]>(
       Prisma.sql`
-        SELECT * FROM Word
+        SELECT id, word, phonetic, pos, translation, example, exampleTranslation, userId, createdAt, updatedAt FROM Word
         WHERE userId = ${this.session.user.id}
           AND lower(word) IN (${Prisma.join(normalizedWords)})
       `
@@ -155,7 +155,10 @@ export class CacheService {
                 userId: this.session.user.id,
                 updatedAt: new Date(),
               }
-            }).catch(() => null)
+            }).catch((err) => {
+              console.error(`[CacheService] Failed to upsert word "${w.word}":`, err?.message || err);
+              return null;
+            })
           )
         );
 
@@ -164,7 +167,7 @@ export class CacheService {
           for (const w of newlyCreatedWords.filter(Boolean)) {
             try {
               await prisma.reviewGroupWord.create({
-                data: { id: randomUUID(), reviewGroupId: targetGroupId, wordId: (w as any).id }
+                data: { id: randomUUID(), reviewGroupId: targetGroupId, wordId: (w as { id: string }).id }
               });
             } catch (e: any) {
               if (e.code !== 'P2002') console.error("Failed to add to group:", e);

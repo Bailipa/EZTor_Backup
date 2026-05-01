@@ -1,7 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
+﻿import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { authOptions } from "@/lib/auth";
 import { listLlmProviders, maskApiKey } from '@/lib/llmPool';
 
 function badRequest(message: string) {
@@ -16,7 +16,7 @@ async function requireAdmin() {
     where: { id: session.user.id },
     select: { isAdmin: true },
   });
-  if (!(user as any)?.isAdmin) return { ok: false as const, res: NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 }) };
+  if (!user?.isAdmin) return { ok: false as const, res: NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 }) };
 
   return { ok: true as const, session };
 }
@@ -59,20 +59,20 @@ export async function POST(req: NextRequest) {
   const id = crypto.randomUUID();
 
   try {
-    await prisma.$executeRawUnsafe(
-      `INSERT INTO LlmApiProvider (id,name,apiKey,baseUrl,model,priority,isActive,quotaRemaining,quotaUsed,createdAt,updatedAt)
-       VALUES (?,?,?,?,?,?,?,?,0,?,?)`,
-      id,
-      name,
-      apiKey,
-      baseUrl,
-      model,
-      priority,
-      isActive,
-      quotaRemaining,
-      now,
-      now
-    );
+    await prisma.llmApiProvider.create({
+      data: {
+        id,
+        name,
+        apiKey,
+        baseUrl,
+        model,
+        priority,
+        isActive: isActive === 1,
+        quotaRemaining,
+        quotaUsed: 0,
+        updatedAt: new Date(),
+      },
+    });
   } catch (e: any) {
     const msg = String(e?.message || 'create failed');
     return NextResponse.json({ success: false, error: msg }, { status: 500 });
@@ -94,7 +94,7 @@ export async function PUT(req: NextRequest) {
     if (body[key] !== undefined) fields[key] = String(body[key]).trim();
   }
   if (body.priority !== undefined) fields.priority = Number(body.priority) || 0;
-  if (body.isActive !== undefined) fields.isActive = body.isActive ? 1 : 0;
+  if (body.isActive !== undefined) fields.isActive = Boolean(body.isActive);
   if (body.quotaRemaining !== undefined) {
     fields.quotaRemaining =
       body.quotaRemaining === null || body.quotaRemaining === ''
@@ -104,19 +104,13 @@ export async function PUT(req: NextRequest) {
 
   if (Object.keys(fields).length === 0) return badRequest('no fields to update');
 
-  const now = new Date().toISOString();
-  fields.updatedAt = now;
-
-  const keys = Object.keys(fields);
-  const setClause = keys.map((k) => `${k} = ?`).join(', ');
-  const values = keys.map((k) => fields[k]);
+  fields.updatedAt = new Date();
 
   try {
-    await prisma.$executeRawUnsafe(
-      `UPDATE LlmApiProvider SET ${setClause} WHERE id = ?`,
-      ...values,
-      id
-    );
+    await prisma.llmApiProvider.update({
+      where: { id },
+      data: fields,
+    });
   } catch (e: any) {
     const msg = String(e?.message || 'update failed');
     return NextResponse.json({ success: false, error: msg }, { status: 500 });
@@ -134,7 +128,7 @@ export async function DELETE(req: NextRequest) {
   if (!id) return badRequest('id is required');
 
   try {
-    await prisma.$executeRawUnsafe(`DELETE FROM LlmApiProvider WHERE id = ?`, id);
+    await prisma.llmApiProvider.delete({ where: { id } });
   } catch (e: any) {
     const msg = String(e?.message || 'delete failed');
     return NextResponse.json({ success: false, error: msg }, { status: 500 });

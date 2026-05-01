@@ -9,6 +9,7 @@ const OPTIONAL_ENV_VARS = [
   'LLM_API_URL',
   'LLM_MODEL',
   'NEXT_PUBLIC_APP_URL',
+  'ALLOW_REGISTRATION',
 ] as const;
 
 const INSECURE_DEFAULTS = [
@@ -85,7 +86,7 @@ export function validateEnv(): EnvValidationResult {
 
   if (process.env.NODE_ENV === 'production') {
     if (process.env.DATABASE_URL?.startsWith('file:')) {
-      warnings.push('SQLite file database detected in production. Consider using a proper database server.');
+      warnings.push('SQLite file database detected in production. Please use MySQL via DATABASE_URL=mysql://...');
     }
     if (process.env.NEXTAUTH_URL?.includes('localhost')) {
       warnings.push('NEXTAUTH_URL contains localhost in production environment.');

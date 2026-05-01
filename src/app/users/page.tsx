@@ -80,7 +80,7 @@ export default function AdminUsersPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Select value={range} onValueChange={(v) => setRange(v as any)}>
+            <Select value={range} onValueChange={(v) => setRange(v as '7d' | '30d' | '90d' | '24h')}>
               <SelectTrigger className="w-[120px]">
                 <SelectValue placeholder="范围" />
               </SelectTrigger>

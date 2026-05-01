@@ -78,7 +78,9 @@ Recommended Improvement: Introduce a src/services/ layer to extract business log
 ### 2.1 Key Algorithm Analysis
 
 ✅ Critical — TranslationCache's O(n) Operations (Priority: P0)
-Current Status: In translationCache.ts:
+Current Status: **[已修复]** `translationCache.ts` 已使用双向链表 + Map 实现 O(1) LRU 缓存，包含 `head`/`tail` 指针、`addToHead()`、`removeFromList()`、`evictOldest()` 方法。
+
+~~In translationCache.ts: set(): this.accessOrder = this.accessOrder.filter(...) — O(n) per insertion~~
 
 - set(): this.accessOrder = this.accessOrder.filter(k => k !== key) — O(n) per insertion
 - get(): Same filter + push — O(n) per read
@@ -206,7 +208,7 @@ Recommended Improvement: Delete this line. If you need to connect to servers wit
 Impact: API Keys for all LLM API requests can be intercepted by man-in-the-middle attackers.
 
 🔴 Critical — Unrestricted Auto-Registration (Priority: P0)
-Current Status: In auth/\[...nextauth]/route.ts, new accounts are automatically created when users don't exist. Although there are captcha and rate limiting:
+Current Status: **[仍存在]** `auth.ts` 中用户不存在时自动创建新用户，无任何注册控制机制（无 `ALLOW_REGISTRATION` 环境变量、无邀请码、无管理员审批）。
 
 - No invitation code/registration switch
 - No email verification
@@ -247,7 +249,7 @@ Current Status: CSP in next.config.ts includes:
 - Restrict connect-src to known API domains
 
 🟡 Medium — API Keys Stored in Plaintext in Database (Priority: P1)
-Current Status: apiKey fields in LlmApiProvider and ApiConfig tables are stored in plaintext in SQLite database.
+Current Status: **[部分修复+用户提示]** 用户 API Key 已使用 AES-256-GCM 加密存储，并在输入界面添加安全保证提示（说明管理员无法偷用 Key、加密存储、仅用于翻译、随时可清除）。LlmApiProvider 和 ApiConfig 的 apiKey 仍为明文存储（管理员自有 Key，风险较低）。
 
 Recommended Improvement: Use AES-256-GCM to encrypt API Keys, with keys read from environment variables.
 
@@ -265,7 +267,7 @@ Current Status: rateLimit.ts uses MemoryRateLimitStore by default, which fails i
 Recommended Improvement: Use Redis storage in production (RedisRateLimitStore implementation exists but is not enabled).
 
 🟢 Low — console.log Leaks Sensitive Information (Priority: P2)
-Current Status: Multiple console.log statements output sensitive information like user IDs, IP addresses, input content:
+Current Status: **[部分修复]** `injectionDetector.ts`、`translate/route.ts`、`banManager.ts` 已改用 `logger` 模块。但 `CacheService.ts`、`wordSync.ts` 等文件仍使用 `console.log` 输出 userId 等信息。
 
 - injectionDetector.ts: Records intercepted input content
 - translate/route.ts: Records complete AI response text
@@ -319,32 +321,32 @@ Current Status:
 
 ## 6. Comprehensive Priority Matrix
 
-Priority ID Issue Domain Impact
-🔴 P0 S-1 Middleware Not Effective Security CSRF/permission protection failure
-🔴 P0 S-2 TLS Verification Globally Disabled Security API Keys can be intercepted
-🔴 P0 S-3 Prompt Injection Detection Not Enforced Security Injection attacks can bypass
-🔴 P0 A-1 Translate Route Giant Function Architecture Unmaintainable
-🔴 P0 F-1 Redundant Deployment Artifacts (\~1.2GB) File Deployment package too large
-🔴 P0 S-4 Unrestricted Auto-Registration Security Abuse risk
-🟡 P1 A-2 Duplicate Authentication Logic Architecture Maintenance cost
-🟡 P1 A-3 Inconsistent API Response Format Architecture Frontend compatibility
-🟡 P1 A-4 LLM Pool Raw SQL Architecture Type safety
-🟡 P1 C-1 TranslationCache O(n) Complexity Performance degradation
-🟡 P1 C-2 N+1 Database Queries Complexity Response delay
-🟡 P1 C-3 Concurrent Request Polling Wait Complexity Resource waste
-🟡 P1 S-5 CSP Policy Too Permissive Security XSS risk
-🟡 P1 S-6 API Keys Plaintext Storage Security Data leakage
-🟡 P1 S-7 Error Message Leakage Security Information leakage
-🟡 P1 S-8 Rate Limiting Memory Storage Security Multi-instance failure
-🟡 P1 U-1 Home Page No SSR/SEO Experience Slow first screen
-🟡 P1 U-2 Missing Global Navigation Experience Poor discoverability
-🟡 P1 U-3 Animation Performance Experience Interaction lag
-🟡 P1 U-4 Missing Loading/Error States Experience Poor user experience
-🟡 P1 U-5 Accessibility Deficiencies Experience Accessibility
-🟢 P2 A-5 Missing Service Layer Architecture Testability
-🟢 P2 C-4 Sentence Detection Misjudgment Complexity Function accuracy
-🟢 P2 S-9 console.log Leakage Security Log security
-🟢 P2 U-6 Incomplete Internationalization Experience User coverage
+Priority ID Issue Domain Impact Status
+🔴 P0 S-1 Middleware Not Effective Security CSRF/permission protection failure ✅ 已修复
+🔴 P0 S-2 TLS Verification Globally Disabled Security API Keys can be intercepted ✅ 已修复
+🔴 P0 S-3 Prompt Injection Detection Not Enforced Security Injection attacks can bypass ✅ 已修复
+🔴 P0 A-1 Translate Route Giant Function Architecture Unmaintainable ✅ 已修复
+🔴 P0 F-1 Redundant Deployment Artifacts (\~1.2GB) File Deployment package too large ⚠️ 未验证
+🔴 P0 S-4 Unrestricted Auto-Registration Security Abuse risk ❌ 仍存在
+🟡 P1 A-2 Duplicate Authentication Logic Architecture Maintenance cost ✅ 已修复
+🟡 P1 A-3 Inconsistent API Response Format Architecture Frontend compatibility ❌ 仍存在
+🟡 P1 A-4 LLM Pool Raw SQL Architecture Type safety ❌ 仍存在
+🟡 P1 C-1 TranslationCache O(n) Complexity Performance degradation ✅ 已修复
+🟡 P1 C-2 N+1 Database Queries Complexity Response delay ❌ 仍存在
+🟡 P1 C-3 Concurrent Request Polling Wait Complexity Resource waste ❌ 仍存在
+🟡 P1 S-5 CSP Policy Too Permissive Security XSS risk ❌ 仍存在
+🟡 P1 S-6 API Keys Plaintext Storage Security Data leakage ⚠️ 部分修复(用户Key已加密+安全提示)
+🟡 P1 S-7 Error Message Leakage Security Information leakage ✅ 已修复
+🟡 P1 S-8 Rate Limiting Memory Storage Security Multi-instance failure ❌ 仍存在
+🟡 P1 U-1 Home Page No SSR/SEO Experience Slow first screen ❌ 仍存在
+🟡 P1 U-2 Missing Global Navigation Experience Poor discoverability ❌ 未验证
+🟡 P1 U-3 Animation Performance Experience Interaction lag ❌ 未验证
+🟡 P1 U-4 Missing Loading/Error States Experience Poor user experience ❌ 未验证
+🟡 P1 U-5 Accessibility Deficiencies Experience Accessibility ❌ 未验证
+🟢 P2 A-5 Missing Service Layer Architecture Testability ✅ 已修复
+🟢 P2 C-4 Sentence Detection Misjudgment Complexity Function accuracy ❌ 仍存在
+🟢 P2 S-9 console.log Leakage Security Log security ⚠️ 部分修复
+🟢 P2 U-6 Incomplete Internationalization Experience User coverage ❌ 未验证
 
 ## 7. Pre-Deployment Must-Fix Items (Blockers)
 

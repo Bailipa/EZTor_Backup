@@ -1,7 +1,7 @@
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../auth/[...nextauth]/route";
+import { authOptions } from "@/lib/auth";
 import { checkCsrfHeader } from '@/lib/csrf';
 
 export async function POST(req: Request) {
@@ -54,6 +54,8 @@ export async function POST(req: Request) {
               translation: wordData.translation || '',
               example: wordData.example || null,
               exampleTranslation: wordData.exampleTranslation || null,
+              id: crypto.randomUUID(),
+              updatedAt: new Date(),
               userId: session.user.id
             }
           });

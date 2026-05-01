@@ -1,7 +1,7 @@
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "../auth/[...nextauth]/route";
+import { authOptions } from "@/lib/auth";
 
 function maskApiKey(apiKey: string): string {
   if (!apiKey || apiKey.length <= 8) {
@@ -19,7 +19,7 @@ async function checkAdmin(session: any): Promise<boolean> {
       where: { id: session.user.id },
       select: { isAdmin: true }
     });
-    return (user as any)?.isAdmin === true;
+    return user?.isAdmin === true;
   } catch {
     return false;
   }
@@ -94,7 +94,8 @@ export async function POST(req: Request) {
         apiKey,
         baseUrl: baseUrl || 'https://api.openai.com/v1',
         model: model || 'gpt-4o-mini',
-        systemPrompt: systemPrompt || ''
+        systemPrompt: systemPrompt || '',
+        updatedAt: new Date()
       }
     });
 

@@ -1,15 +1,15 @@
-import { Readable } from 'stream';
+﻿import { Readable } from 'stream';
 import { randomUUID } from 'crypto';
 import prisma from '@/lib/prisma';
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { authOptions } from "@/lib/auth";
 import { handleApiError, createErrorResponse } from '@/lib/apiErrorHandler';
 import { isValidShareCode } from '@/lib/share/codeGenerator';
 import { sanitizeInput } from '@/lib/security';
 
 // 辅助函数：将 Node.js Readable 流转换为标准 ReadableStream
 function nodeReadableToWebStream(nodeReadable: Readable): ReadableStream {
-  return Readable.toWeb(nodeReadable);
+  return Readable.toWeb(nodeReadable) as unknown as ReadableStream;
 }
 
 interface WordData {
@@ -470,15 +470,11 @@ export async function POST(req: Request) {
       let errorCode = 'IMPORT_FAILED';
       let suggestion = '请检查网络连接后重试';
       
-      if (transactionError.code === 'SQLITE_CONSTRAINT') {
+      if (transactionError.code === 'P2002') {
         errorMessage = '数据约束冲突：部分词汇已存在于您的词库中';
         errorCode = 'DATA_CONSTRAINT';
         suggestion = '系统已自动跳过重复词汇，如仍有问题请清空目标分组后重试';
-      } else if (transactionError.code === 'SQLITE_FULL') {
-        errorMessage = '存储空间不足：无法写入更多词汇数据';
-        errorCode = 'STORAGE_FULL';
-        suggestion = '请清理部分不需要的词汇或联系管理员增加存储配额';
-      } else if (transactionError.message?.includes('timeout')) {
+      } else if (transactionError.code === 'P2024' || transactionError.message?.includes('timeout')) {
         errorMessage = '数据库操作超时：词汇量较大，处理时间超过限制';
         errorCode = 'TIMEOUT';
         suggestion = '系统已自动采用分批处理策略（每批 50 个词汇），如仍超时建议：1) 联系分享者拆分词库 2) 选择词汇数较少的词库 3) 稍后重试';

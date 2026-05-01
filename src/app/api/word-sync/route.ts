@@ -1,18 +1,19 @@
-import { NextRequest, NextResponse } from 'next/server';
+﻿import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
-import { authOptions } from '../auth/[...nextauth]/route';
+import { authOptions } from "@/lib/auth";
 import { 
   syncAllUserWordsWithPublic, 
   deduplicateUserWords, 
   getSyncStats,
   syncUserWordWithPublic 
 } from '@/lib/wordSync';
+import { createErrorResponse } from '@/lib/apiErrorHandler';
 
 export async function GET(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return createErrorResponse('未授权访问', 401);
     }
 
     const { searchParams } = new URL(req.url);
@@ -24,11 +25,11 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ success: true, data: stats });
 
       default:
-        return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
+        return createErrorResponse('Invalid action', 400);
     }
   } catch (error) {
     console.error('[WordSyncAPI] Error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return createErrorResponse('Internal server error', 500);
   }
 }
 
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return createErrorResponse('未授权访问', 401);
     }
 
     const body = await req.json();
@@ -53,7 +54,7 @@ export async function POST(req: NextRequest) {
 
       case 'sync-word':
         if (!word) {
-          return NextResponse.json({ error: 'Word is required' }, { status: 400 });
+          return createErrorResponse('Word is required', 400);
         }
         const wordResult = await syncUserWordWithPublic(session.user.id, word);
         return NextResponse.json({ 
@@ -73,10 +74,10 @@ export async function POST(req: NextRequest) {
         });
 
       default:
-        return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
+        return createErrorResponse('Invalid action', 400);
     }
   } catch (error) {
     console.error('[WordSyncAPI] Error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return createErrorResponse('Internal server error', 500);
   }
 }

@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import prisma from '@/lib/prisma';
 import { sanitizeWordList } from '@/lib/security';
 import { rateLimit, getClientKey } from '@/lib/rateLimit';
+import { createErrorResponse } from '@/lib/apiErrorHandler';
 
 export async function POST(req: NextRequest) {
   const startTime = Date.now();
@@ -16,7 +17,7 @@ export async function POST(req: NextRequest) {
     const rateLimitResult = await rateLimit(rateLimitKey);
     if (!rateLimitResult.success) {
       return NextResponse.json(
-        { error: 'Too many requests. Please try again later.' },
+        { success: false, error: 'Too many requests. Please try again later.' },
         { status: 429, headers: { 'Retry-After': '60' } }
       );
     }
@@ -25,12 +26,12 @@ export async function POST(req: NextRequest) {
     const { words } = body;
 
     if (!words || !Array.isArray(words) || words.length === 0) {
-      return NextResponse.json({ error: 'Words list is required' }, { status: 400 });
+      return createErrorResponse('Words list is required', 400);
     }
 
     const sanitizedWords = sanitizeWordList(words);
     if (sanitizedWords.length === 0) {
-      return NextResponse.json({ error: 'Invalid words list' }, { status: 400 });
+      return createErrorResponse('Invalid words list', 400);
     }
 
     const results = await prisma.publicWord.findMany({
@@ -55,7 +56,7 @@ export async function POST(req: NextRequest) {
     
     const responseTime = Date.now() - startTime;
 
-    await (prisma as any).analyticsEvent.create({
+    await prisma.analyticsEvent.create({
       data: {
         id: randomUUID(),
         eventType: 'GUEST_TRANSLATE',
@@ -81,7 +82,7 @@ export async function POST(req: NextRequest) {
         example: string | null;
         exampleTranslation: string | null;
       }) => 
-        (prisma as any).translationRecord.create({
+        prisma.translationRecord.create({
           data: {
             id: randomUUID(),
             word: r.word,
@@ -125,7 +126,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error('Public translate error:', error);
     
-    await (prisma as any).analyticsEvent.create({
+    await prisma.analyticsEvent.create({
       data: {
         id: randomUUID(),
         eventType: 'GUEST_TRANSLATE_ERROR',
@@ -140,6 +141,6 @@ export async function POST(req: NextRequest) {
       }
     });
     
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return createErrorResponse('Internal server error', 500);
   }
 }

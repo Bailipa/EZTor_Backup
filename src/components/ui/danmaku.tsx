@@ -11,20 +11,45 @@ interface DanmakuItem {
   top: number;
   duration: number;
   delay: number;
+  endTime: number;
 }
 
 export function Danmaku({ isVisible }: { isVisible: boolean }) {
   const { theme, systemTheme, resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [items, setItems] = useState<DanmakuItem[]>([]);
+  const [countdown, setCountdown] = useState<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const tracksFreeTimeRef = useRef<number[]>(Array(12).fill(0));
+  const isFirstBatchRef = useRef(true);
   
   useEffect(() => {
     setMounted(true);
   }, []);
   
   const isDark = resolvedTheme === 'dark' || theme === 'dark' || (theme === 'system' && systemTheme === 'dark');
+
+  // 倒计时逻辑：isVisible 变为 true 时启动 3 秒倒计时
+  useEffect(() => {
+    if (!isVisible) {
+      setCountdown(null);
+      return;
+    }
+
+    setCountdown(3);
+    let count = 3;
+    const timer = setInterval(() => {
+      count--;
+      if (count <= 0) {
+        clearInterval(timer);
+        setCountdown(null);
+      } else {
+        setCountdown(count);
+      }
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [isVisible]);
 
   // 定期清理已经播放完毕的弹幕，防止 DOM 元素无限增长
   useEffect(() => {
@@ -34,7 +59,7 @@ export function Danmaku({ isVisible }: { isVisible: boolean }) {
       const now = Date.now();
       // 这里必须断言 item.endTime，因为我们在接口里没定义，或者在接口里补上
       setItems(prevItems => prevItems.filter(item => {
-         const endTime = (item as any).endTime;
+         const endTime = item.endTime;
          return endTime && endTime > now;
       }));
     }, 10000); // 每 10 秒清理一次
@@ -45,9 +70,9 @@ export function Danmaku({ isVisible }: { isVisible: boolean }) {
   useEffect(() => {
     if (!isVisible) {
       setItems([]); // 隐藏时清空弹幕
+      isFirstBatchRef.current = true; // 下次开启时重新视为首批
       return;
     }
-
     // 获取随机数据并生成弹幕配置
     const fetchAndGenerateDanmaku = async () => {
       try {
@@ -79,9 +104,8 @@ export function Danmaku({ isVisible }: { isVisible: boolean }) {
             if (availableTracks.length > 0) {
               // 如果有空闲轨道，随机选一个
               trackIndex = availableTracks[Math.floor(Math.random() * availableTracks.length)];
-              // 增加基础延迟，让即使是第一批单词也不会立刻填满屏幕
-              // 每个单词之间的出现时间拉开巨大的差距（0 到 15秒）
-              delay = 2 + Math.random() * 15; 
+              // 首批弹幕快速出现，后续批次保持稀疏
+              delay = isFirstBatchRef.current ? (0.5 + i * 1.5) : (2 + Math.random() * 15); 
             } else {
               // 如果所有轨道都很拥挤，找出最快能空出来的那个轨道
               let earliestTrack = 0;
@@ -119,11 +143,12 @@ export function Danmaku({ isVisible }: { isVisible: boolean }) {
               // 记录该弹幕完全消失的时间（毫秒）。
               // 注意：因为 Framer Motion 是以 duration + delay 为总生命周期，所以结束时间应为此时。
               endTime: now + (delay + duration) * 1000
-            } as any);
+            });
           }
           
           // 追加新弹幕
           setItems(prevItems => [...prevItems, ...newItems]);
+          isFirstBatchRef.current = false;
         }
       } catch (err) {
         console.error("Failed to generate danmaku:", err);
@@ -145,14 +170,16 @@ export function Danmaku({ isVisible }: { isVisible: boolean }) {
   // 如果不可见，直接返回 null
   if (!isVisible) return null;
   if (!mounted) return null;
-  if (items.length === 0) return null;
 
   return (
-    <div 
-      ref={containerRef}
-      className="fixed inset-0 pointer-events-none z-50 overflow-hidden"
-      aria-hidden="true"
-    >
+    <>
+      {/* 弹幕层 */}
+      {items.length > 0 && (
+        <div 
+          ref={containerRef}
+          className="fixed inset-0 pointer-events-none z-50 overflow-hidden"
+          aria-hidden="true"
+        >
       {items.map((item) => (
         <motion.div
           key={item.id}
@@ -197,5 +224,44 @@ export function Danmaku({ isVisible }: { isVisible: boolean }) {
         </motion.div>
       ))}
     </div>
+      )}
+
+      {/* 倒计时叠加层 */}
+      {countdown !== null && (
+        <div 
+          className="fixed inset-0 pointer-events-none z-[60] flex items-center justify-center"
+          aria-hidden="true"
+        >
+          <motion.div
+            key={countdown}
+            initial={{ scale: 0.5, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 1.5, opacity: 0 }}
+            transition={{ duration: 0.4, ease: "easeOut" }}
+            className="flex flex-col items-center gap-2"
+          >
+            <span 
+              className="text-8xl font-bold tabular-nums"
+              style={{ 
+                color: isDark ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.85)',
+                textShadow: isDark 
+                  ? '0 0 40px rgba(255,255,255,0.3)' 
+                  : '0 0 40px rgba(0,0,0,0.1)',
+              }}
+            >
+              {countdown}
+            </span>
+            <span 
+              className="text-sm tracking-widest uppercase"
+              style={{ 
+                color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.4)',
+              }}
+            >
+              弹幕复习即将开始
+            </span>
+          </motion.div>
+        </div>
+      )}
+    </>
   );
 }
